@@ -1,0 +1,25 @@
+
+---
+
+### 📄 复制这段内容到 `requirements.txt`（依赖清单）
+```txt
+# 核心数据处理
+pandas>=2.0.0
+numpy>=1.24.0
+
+# 数据获取（A股行情）
+akshare>=1.12.0
+
+# 数据库与连接池（后续用于存行情数据）
+sqlalchemy>=2.0.0
+pymysql>=1.1.0  # 若用MySQL；若用PostgreSQL可换psycopg2
+
+# 日志与工具
+loguru>=0.7.0
+
+# 开发与测试
+pytest>=7.0.0
+black>=23.0.0  # 代码格式化（可选）
+
+# 环境变量管理（用于隐藏数据库密码）
+python-dotenv>=1.0.0
