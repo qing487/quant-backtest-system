@@ -1,0 +1,12 @@
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  database_dir: data/database
+
+database:
+  url: sqlite:///data/database/backtest.db
+
+backtest:
+  initial_cash: 1000000
+  commission_rate: 0.0003
+
