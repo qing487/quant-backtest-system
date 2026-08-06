@@ -1,28 +1,20 @@
-
----
-
-### 📄 复制这段内容到 `requirements.txt`（依赖清单）
-```txt
-# 核心数据处理
+# Core data processing
 pandas>=2.0.0
 numpy>=1.24.0
 
-# 数据获取（A股行情）
+# A-share market data
 akshare>=1.12.0
 
-# 数据库与连接池（后续用于存行情数据）
+# Database
 sqlalchemy>=2.0.0
-# pymysql>=1.1.0  # 本地开发阶段先用 SQLite（Python 自带驱动，无需安装），生产环境若换 MySQL 再启用此行
 
-# 日志与工具
+# Logging and utilities
 loguru>=0.7.0
-
-# 开发与测试
-pytest>=7.0.0
-black>=23.0.0  # 代码格式化（可选）
-
-# 环境变量管理（用于隐藏数据库密码）
 python-dotenv>=1.0.0
 
-# 可视化（回测结果图表）
+# Visualization
 matplotlib>=3.7.0
+
+# Development and testing
+pytest>=7.0.0
+black>=23.0.0
