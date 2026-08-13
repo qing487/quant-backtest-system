@@ -7,10 +7,13 @@ from datetime import date
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
+from src.engine.broker import Broker
 from src.engine.portfolio import Portfolio
-from src.engine.trade import Order, Trade
+from src.engine.trade import Order, OrderStatus, Trade
+from src.strategy.base import StrategyContext
 
 if TYPE_CHECKING:
+    from src.data.data_feed import DataFeed
     from src.strategy.base import BaseStrategy
 
 
@@ -33,7 +36,6 @@ class BacktestConfig:
         initial_cash: 初始资金。
         commission_rate: 按成交金额计算的手续费率。
         lot_size: A 股默认交易单位。
-        price_field: 模拟成交使用的行情字段。
     """
 
     start_date: date
@@ -41,7 +43,6 @@ class BacktestConfig:
     initial_cash: float = 1_000_000.0
     commission_rate: float = 0.0003
     lot_size: int = 100
-    price_field: str = "close"
 
     def __post_init__(self) -> None:
         """校验回测参数。"""
@@ -54,16 +55,14 @@ class BacktestConfig:
             raise ValueError("手续费率不能为负数")
         if self.lot_size <= 0:
             raise ValueError("交易单位必须大于 0")
-        if not self.price_field:
-            raise ValueError("成交价格字段不能为空")
 
 
 @dataclass
 class BacktestEngine:
     """协调行情推进、策略调用、模拟成交和账户更新。
 
-    3.1 阶段只定义核心依赖和运行状态；逐 K 线执行流程将在后续
-    核心接口与验证框架中实现。
+    策略在 T 日收盘后产生订单，引擎在 T+1 日 Bar 到来时交给
+    Broker 按开盘价执行。
 
     Attributes:
         config: 回测参数。
@@ -72,11 +71,15 @@ class BacktestEngine:
         state: 引擎运行状态。
         orders: 回测期间产生的订单。
         trades: 回测期间产生的成交。
+        data_feed: 已加载行情的数据喂入器。
+        broker: 模拟券商。
     """
 
     config: BacktestConfig
     strategy: "BaseStrategy"
     portfolio: Optional[Portfolio] = None
+    data_feed: Optional["DataFeed"] = None
+    broker: Optional[Broker] = None
     state: EngineState = field(default=EngineState.CREATED, init=False)
     orders: List[Order] = field(default_factory=list, init=False)
     trades: List[Trade] = field(default_factory=list, init=False)
@@ -88,3 +91,85 @@ class BacktestEngine:
             self.portfolio = Portfolio(initial_cash=self.config.initial_cash)
         elif self.portfolio.initial_cash != self.config.initial_cash:
             raise ValueError("账户初始资金必须与回测配置一致")
+        if self.broker is not None and self.broker.portfolio is not self.portfolio:
+            raise ValueError("Broker 必须使用引擎的 Portfolio")
+
+    def set_data_feed(self, data_feed: "DataFeed") -> None:
+        """向引擎注入已经加载行情的数据喂入器。
+
+        Args:
+            data_feed: 已调用 load_stock_data() 的 DataFeed。
+        """
+
+        self.data_feed = data_feed
+
+    def set_broker(self, broker: Broker) -> None:
+        """向引擎注入使用同一账户的模拟券商。
+
+        Args:
+            broker: 模拟券商。
+
+        Raises:
+            ValueError: Broker 与引擎未共享同一个 Portfolio。
+        """
+
+        if broker.portfolio is not self.portfolio:
+            raise ValueError("Broker 必须使用引擎的 Portfolio")
+        self.broker = broker
+
+    def run(self) -> None:
+        """执行逐日回测主循环。
+
+        上一交易日收盘后产生的订单在当前交易日按开盘价执行；当前
+        交易日收盘后产生的订单进入下一交易日的待处理队列。
+
+        Raises:
+            ValueError: 数据源未注入或没有已加载行情。
+        """
+
+        if self.data_feed is None:
+            raise ValueError("运行回测前必须注入 DataFeed")
+        if len(self.data_feed) == 0:
+            raise ValueError("DataFeed 尚未加载行情")
+        if self.state is not EngineState.CREATED:
+            raise ValueError("回测引擎只能运行一次")
+        if self.broker is None:
+            self.broker = Broker(
+                portfolio=self.portfolio,
+                commission_rate=self.config.commission_rate,
+                lot_size=self.config.lot_size,
+            )
+
+        pending_orders: List[Order] = []
+        self.state = EngineState.RUNNING
+        self.data_feed.reset()
+        try:
+            self.strategy.initialize()
+            while True:
+                bar = self.data_feed.next()
+                if bar is None:
+                    break
+
+                for order in pending_orders:
+                    trade = self.broker.execute_order(order, bar)
+                    if trade is not None:
+                        self.trades.append(trade)
+                pending_orders = []
+
+                self.portfolio.update_market_price(bar.stock_code, bar.close)
+                context = StrategyContext(
+                    current_time=bar.trade_date,
+                    bar=bar,
+                    portfolio=self.portfolio,
+                )
+                order = self.strategy.on_bar(context)
+                if order is not None:
+                    self.orders.append(order)
+                    pending_orders.append(order)
+
+            for order in pending_orders:
+                order.status = OrderStatus.CANCELLED
+            self.state = EngineState.FINISHED
+        except Exception:
+            self.state = EngineState.FAILED
+            raise

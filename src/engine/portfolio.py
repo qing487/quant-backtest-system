@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
+from src.engine.trade import OrderSide, Trade
+
 
 @dataclass
 class Position:
@@ -92,3 +94,69 @@ class Portfolio:
         """
 
         return self.positions.get(symbol)
+
+    def update_market_price(self, symbol: str, price: float) -> None:
+        """更新已有持仓的最近市场价格。
+
+        Args:
+            symbol: 六位 A 股代码。
+            price: 最新市场价格。
+
+        Raises:
+            ValueError: 市场价格不为正数。
+        """
+
+        if price <= 0:
+            raise ValueError("市场价格必须大于 0")
+        position = self.positions.get(symbol)
+        if position is not None:
+            position.market_price = float(price)
+
+    def apply_trade(self, trade: Trade) -> None:
+        """根据成交记录更新现金、持仓数量和平均成本。
+
+        Args:
+            trade: Broker 已生成的不可变成交记录。
+
+        Raises:
+            ValueError: 资金不足、持仓不足或成交方向非法。
+        """
+
+        if trade.side is OrderSide.BUY:
+            self._apply_buy(trade)
+        elif trade.side is OrderSide.SELL:
+            self._apply_sell(trade)
+        else:
+            raise ValueError("不支持的成交方向")
+
+    def _apply_buy(self, trade: Trade) -> None:
+        """执行买入成交记账。"""
+
+        total_cost = trade.gross_amount + trade.commission
+        if float(self.cash) < total_cost:
+            raise ValueError("可用资金不足")
+
+        position = self.positions.get(trade.symbol)
+        if position is None:
+            position = Position(symbol=trade.symbol)
+            self.positions[trade.symbol] = position
+
+        previous_cost = position.quantity * position.average_cost
+        new_quantity = position.quantity + trade.quantity
+        position.quantity = new_quantity
+        position.average_cost = (previous_cost + total_cost) / new_quantity
+        position.market_price = trade.price
+        self.cash = float(self.cash) - total_cost
+
+    def _apply_sell(self, trade: Trade) -> None:
+        """执行卖出成交记账。"""
+
+        position = self.positions.get(trade.symbol)
+        if position is None or position.quantity < trade.quantity:
+            raise ValueError("可卖持仓不足")
+
+        self.cash = float(self.cash) + trade.gross_amount - trade.commission
+        position.quantity -= trade.quantity
+        position.market_price = trade.price
+        if position.quantity == 0:
+            del self.positions[trade.symbol]

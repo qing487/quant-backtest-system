@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from datetime import date
+from typing import TYPE_CHECKING, Optional
+
+from src.data.data_feed import Bar
 
 if TYPE_CHECKING:
     from src.engine.portfolio import Portfolio
@@ -17,13 +19,13 @@ class StrategyContext:
     """策略在单个交易时点可访问的只读上下文。
 
     Attributes:
-        current_time: 当前行情时间。
-        bar: 当前股票的标准日线字段。
+        current_time: 当前交易日期。
+        bar: 当前股票的标准日线 Bar。
         portfolio: 当前账户状态。
     """
 
-    current_time: datetime
-    bar: Mapping[str, Any]
+    current_time: date
+    bar: Bar
     portfolio: "Portfolio"
 
 
