@@ -83,6 +83,8 @@ class BacktestEngine:
     state: EngineState = field(default=EngineState.CREATED, init=False)
     orders: List[Order] = field(default_factory=list, init=False)
     trades: List[Trade] = field(default_factory=list, init=False)
+    equity_curve: List[float] = field(default_factory=list, init=False)
+    equity_history: List[tuple[date, float]] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
         """按配置初始化资金账户。"""
@@ -143,6 +145,8 @@ class BacktestEngine:
         pending_orders: List[Order] = []
         self.state = EngineState.RUNNING
         self.data_feed.reset()
+        self.equity_curve.clear()
+        self.equity_history.clear()
         try:
             self.strategy.initialize()
             while True:
@@ -157,6 +161,10 @@ class BacktestEngine:
                 pending_orders = []
 
                 self.portfolio.update_market_price(bar.stock_code, bar.close)
+                self.equity_curve.append(self.portfolio.total_equity)
+                self.equity_history.append(
+                    (bar.trade_date, self.portfolio.total_equity)
+                )
                 context = StrategyContext(
                     current_time=bar.trade_date,
                     bar=bar,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Optional
 
-from src.engine.trade import Order, OrderSide
 from src.strategy.base import BaseStrategy, StrategyContext
 
 
@@ -51,6 +50,8 @@ class BuyAndHoldStrategy(BaseStrategy):
         Returns:
             首次调用时返回买入订单；资金不足一手或已提交时返回 None。
         """
+
+        from src.engine.trade import Order, OrderSide
 
         if self._has_submitted:
             return None

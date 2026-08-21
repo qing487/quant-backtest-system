@@ -11,6 +11,7 @@ from src.data.data_fetcher import (
     fetch_all_adjustments,
     fetch_stock_daily,
     fetch_stocks,
+    get_csi300_codes,
 )
 
 
@@ -58,7 +59,9 @@ def test_fetch_daily_calls_akshare_and_normalizes(monkeypatch, akshare_frame):
     assert result["adjust_type"].tolist() == ["qfq", "qfq"]
 
 
-def test_fetch_all_adjustments_saves_separate_files(monkeypatch, tmp_path, akshare_frame):
+def test_fetch_all_adjustments_saves_separate_files(
+    monkeypatch, tmp_path, akshare_frame
+):
     calls = []
 
     def fake_hist(**kwargs):
@@ -75,7 +78,9 @@ def test_fetch_all_adjustments_saves_separate_files(monkeypatch, tmp_path, aksha
     assert len(list(tmp_path.glob("000001_*.csv"))) == 3
 
 
-def test_fetch_many_continues_after_symbol_failure(monkeypatch, tmp_path, akshare_frame):
+def test_fetch_many_continues_after_symbol_failure(
+    monkeypatch, tmp_path, akshare_frame
+):
     def fake_hist(**kwargs):
         if kwargs["symbol"] == "000002":
             raise RuntimeError("network error")
@@ -91,6 +96,15 @@ def test_fetch_many_continues_after_symbol_failure(monkeypatch, tmp_path, akshar
 
     assert set(results["000001"]) == set(ADJUST_TYPES)
     assert failures == {"000002": "network error"}
+
+
+def test_get_csi300_codes_uses_component_code_column(monkeypatch):
+    monkeypatch.setattr(
+        "src.data.data_fetcher.ak.index_stock_cons_csindex",
+        lambda **kwargs: pd.DataFrame({"成分券代码": ["600519", "000001", "600519"]}),
+    )
+
+    assert get_csi300_codes() == ["000001", "600519"]
 
 
 @pytest.mark.parametrize("symbol", ["abc", "1234567", ""])

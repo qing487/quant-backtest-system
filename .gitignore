@@ -17,8 +17,17 @@ env/
 .idea/
 
 # ========== 量化项目重点 ==========
-# 原始行情数据（超大！绝对不能传！）
-/data/
+# 原始行情和数据库数据（超大，不提交）
+/data/*
+
+# 只提交可审阅、体积较小的汇总报告和图表
+!/data/reports/
+/data/reports/*
+!/data/reports/*_csi300_20260818.csv
+!/data/reports/*_equity_curve.png
+
+# 每日权益可由回测入口重新生成
+/data/reports/*_daily_equity.csv
 
 # 数据库文件（本地测试用的）
 *.db
@@ -35,3 +44,6 @@ logs/
 # 临时文件
 *.tmp
 *.temp
+
+# 临时 Notebook
+**/Untitled.ipynb

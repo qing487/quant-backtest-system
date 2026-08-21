@@ -80,6 +80,29 @@ CREATE TABLE IF NOT EXISTS daily_price_rejected (
     UNIQUE (stock_code, trade_date, adjust_type)
 );
 
+-- Periodic fundamental factors. Values are stored in the units returned by
+-- AKShare (for example, ROE and margins are percentage points).
+CREATE TABLE IF NOT EXISTS factor_values (
+    stock_code TEXT NOT NULL
+        CHECK (
+            length(stock_code) = 6
+            AND stock_code NOT GLOB '*[^0-9]*'
+        ),
+    report_date TEXT NOT NULL
+        CHECK (
+            length(report_date) = 10
+            AND substr(report_date, 5, 1) = '-'
+            AND substr(report_date, 8, 1) = '-'
+            AND report_date NOT GLOB '*[^0-9-]*'
+        ),
+    pe REAL,
+    pb REAL,
+    roe REAL,
+    profit_growth REAL,
+    gross_margin REAL,
+    PRIMARY KEY (stock_code, report_date)
+);
+
 DROP INDEX IF EXISTS idx_stock_code;
 DROP INDEX IF EXISTS idx_trade_date;
 DROP INDEX IF EXISTS idx_adjust_type;

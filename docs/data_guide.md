@@ -31,15 +31,27 @@ python -m src.data.data_fetcher 000001 600519 \
   --output-dir data/raw
 ```
 
-## 获取全 A 股
+## 获取沪深 300
 
-省略股票代码时，程序先通过 `stock_zh_a_spot_em` 获取当前 A 股代码列表，再逐只下载：
+省略股票代码时，程序通过 `index_stock_cons_csindex(symbol="000300")` 获取当前沪深 300 成分股，再逐只下载：
 
 ```bash
 python -m src.data.data_fetcher
 ```
 
-全市场抓取耗时较长。单只股票失败会记录日志并继续，其余股票不受影响；只要存在失败，命令最终返回非零退出码。
+先试跑 1 只股票：
+
+```bash
+python -m src.data.data_fetcher --limit 1 --request-interval 1
+```
+
+如果明确需要全 A 股，必须显式指定：
+
+```bash
+python -m src.data.data_fetcher --universe all
+```
+
+沪深 300 抓取也需要较长时间。单只股票失败会记录日志并继续，其余股票不受影响；只要存在失败，命令最终返回非零退出码。
 
 ## Python API
 

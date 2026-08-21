@@ -1,7 +1,7 @@
 # 回测系统 API 文档
 
 > 适用版本：Phase 1 / v0.1
-> 适用范围：3.1 核心类设计、3.2 接口实现、3.3 买入持有策略验证
+> 适用范围：3.1 核心类设计、3.2 接口实现、3.3 策略信号验证
 
 ## 1. 文档说明
 
@@ -15,6 +15,9 @@
 | `BacktestConfig`、`BacktestEngine` 基础对象 | 已实现 |
 | `BaseStrategy`、`StrategyContext` | 已实现 |
 | `BuyAndHoldStrategy` 买入持有策略 | 已实现 |
+| `DualMovingAverageStrategy` 双均线策略 | 已实现 |
+| `MomentumStrategy` 动量策略 | 已实现 |
+| `MeanReversionStrategy` 均值回归策略 | 已实现 |
 | `Bar` 日线数据协议 | 已实现 |
 | `Portfolio`、`Position` 基础属性和查询 | 已实现 |
 | `Order`、`Trade` 领域对象 | 已实现 |
@@ -559,7 +562,21 @@ T+1 日 open → Broker → Trade → Portfolio
 
 第一根 Bar 收盘后返回买入订单；已经提交过订单或资金不足一手时返回 `None`。
 
-## 16. 完整使用示例
+## 16. 技术策略
+
+三个技术策略都遵循“当前 Bar 收盘产生信号、下一交易日开盘成交”的引擎约定，
+默认按可用资金买入整手股票、按当前持仓数量全部卖出，不做空。
+
+| 策略 | 默认参数 | 买入条件 | 卖出条件 |
+| --- | --- | --- | --- |
+| `DualMovingAverageStrategy` | `short_window=5`, `long_window=20` | 短均线上穿长均线（金叉） | 短均线下穿长均线（死叉） |
+| `MomentumStrategy` | `lookback=20`, `threshold=0.0` | 回看收益率大于阈值 | 回看收益率小于等于阈值 |
+| `MeanReversionStrategy` | `window=30`, `num_std=2.5` | 收盘价跌破布林带下轨 | 收盘价突破布林带上轨 |
+
+三个类分别位于 `src.strategy.dual_ma`、`src.strategy.momentum` 和
+`src.strategy.mean_reversion`，也可从 `src.strategy` 公共包直接导入。
+
+## 17. 完整使用示例
 
 以下示例使用已实现的最小回测闭环：
 
@@ -618,7 +635,7 @@ print(engine.trades)
 
 该示例中，策略在第一根 Bar 收盘后产生订单；如果存在第二根 Bar，订单按第二根 Bar 的 `open` 成交。
 
-## 17. 异常与处理约定
+## 18. 异常与处理约定
 
 | 场景 | 处理方式 |
 | --- | --- |
@@ -631,6 +648,6 @@ print(engine.trades)
 | 引擎未注入数据源 | `BacktestEngine.run()` 抛出 `ValueError` |
 | 回测主循环出现未处理异常 | 引擎状态改为 `FAILED`，异常继续向上抛出 |
 
-## 18. 第一阶段边界
+## 19. 第一阶段边界
 
 第一阶段暂不实现涨跌停、停牌撮合、滑点、印花税、最低佣金、部分成交、撤单、融资融券、多策略并行和绩效指标。验收目标是使用买入持有策略跑通一只 A 股的日线数据，并能查看最终资金、持仓、订单和成交记录。
