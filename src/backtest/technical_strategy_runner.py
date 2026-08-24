@@ -35,6 +35,16 @@ class TechnicalStrategyResult:
         return self.final_equity / self.initial_equity - 1
 
     @property
+    def annualized_return(self) -> float:
+        """按 252 个交易日折算的年化收益率。"""
+
+        if not self.equity_history or self.initial_equity <= 0:
+            return 0.0
+        return (self.final_equity / self.initial_equity) ** (
+            252 / len(self.equity_history)
+        ) - 1
+
+    @property
     def max_drawdown(self) -> float:
         if not self.equity_history:
             return 0.0
@@ -79,9 +89,16 @@ def run_technical_strategy(
     stock_codes: Iterable[str], start_date: date, end_date: date,
     strategy: str | StrategyFactory, db_path: str | Path = DEFAULT_DB_PATH,
     initial_cash: float = 1_000_000.0, adjust_type: str = "qfq",
+    slippage_rate: float = 0.0, stamp_duty_rate: float = 0.0,
+    minimum_commission: float = 0.0, enforce_price_limits: bool = False,
 ) -> tuple[list[TechnicalStrategyResult], list[str]]:
     """在股票池上逐股运行指定技术策略。"""
-    config = BacktestConfig(start_date=start_date, end_date=end_date, initial_cash=initial_cash)
+    config = BacktestConfig(
+        start_date=start_date, end_date=end_date, initial_cash=initial_cash,
+        slippage_rate=slippage_rate, stamp_duty_rate=stamp_duty_rate,
+        minimum_commission=minimum_commission,
+        enforce_price_limits=enforce_price_limits,
+    )
     results: list[TechnicalStrategyResult] = []
     failures: list[str] = []
     for raw_code in sorted(set(stock_codes)):
@@ -114,6 +131,7 @@ def write_report(results: Iterable[TechnicalStrategyResult], output: str | Path)
         "initial_equity",
         "final_equity",
         "return_rate",
+        "annualized_return",
         "max_drawdown",
         "sharpe_ratio",
     ]
@@ -131,6 +149,7 @@ def write_report(results: Iterable[TechnicalStrategyResult], output: str | Path)
                     "initial_equity": round(item.initial_equity, 2),
                     "final_equity": round(item.final_equity, 2),
                     "return_rate": round(item.return_rate, 6),
+                    "annualized_return": round(item.annualized_return, 6),
                     "max_drawdown": round(item.max_drawdown, 6),
                     "sharpe_ratio": round(item.sharpe_ratio, 6),
                 }
@@ -148,6 +167,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--equity-output", type=Path)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--slippage-rate", type=float, default=0.0)
+    parser.add_argument("--stamp-duty-rate", type=float, default=0.0)
+    parser.add_argument("--minimum-commission", type=float, default=0.0)
+    parser.add_argument("--enforce-price-limits", action="store_true")
     return parser
 
 
@@ -158,7 +181,13 @@ def main() -> int:
         if args.limit <= 0:
             raise SystemExit("--limit 必须为正整数")
         codes = codes[:args.limit]
-    results, failures = run_technical_strategy(codes, args.start_date, args.end_date, args.strategy, args.db_path)
+    results, failures = run_technical_strategy(
+        codes, args.start_date, args.end_date, args.strategy, args.db_path,
+        slippage_rate=args.slippage_rate,
+        stamp_duty_rate=args.stamp_duty_rate,
+        minimum_commission=args.minimum_commission,
+        enforce_price_limits=args.enforce_price_limits,
+    )
     if args.output:
         write_report(results, args.output)
     if args.equity_output:

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_START_DATE = "2015-01-01"
 CSI300_INDEX_SYMBOL = "000300"
+CSI500_INDEX_SYMBOL = "000905"
 ADJUST_TYPES = ("qfq", "hfq", "none")
 SHANGHAI_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
@@ -189,6 +190,25 @@ def get_csi300_codes() -> list[str]:
     )
     if code_column is None:
         raise ValueError("AKShare 返回数据缺少沪深 300 成分股代码列")
+    return sorted(
+        {_normalize_stock_code(code) for code in dataframe[code_column].dropna()}
+    )
+
+
+def get_csi500_codes() -> list[str]:
+    """获取当前中证 500 成分股代码。"""
+
+    dataframe = ak.index_stock_cons_csindex(symbol=CSI500_INDEX_SYMBOL)
+    code_column = next(
+        (
+            column
+            for column in ("成分券代码", "品种代码", "代码")
+            if column in dataframe
+        ),
+        None,
+    )
+    if code_column is None:
+        raise ValueError("AKShare 返回数据缺少中证 500 成分股代码列")
     return sorted(
         {_normalize_stock_code(code) for code in dataframe[code_column].dropna()}
     )

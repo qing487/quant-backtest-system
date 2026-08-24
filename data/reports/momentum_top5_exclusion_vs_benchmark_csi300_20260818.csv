@@ -1,0 +1,2 @@
+excluded_codes,stocks,strategy_average_return_rate,strategy_average_annualized_return,strategy_average_max_drawdown,strategy_average_sharpe_ratio,benchmark_return_rate,benchmark_annualized_return,benchmark_max_drawdown,benchmark_sharpe_ratio
+300308;002709;300274;300502;603019,295,1.613723,0.061626,0.53988,0.297027,3.701191,0.148733,0.39597,0.719625

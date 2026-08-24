@@ -43,6 +43,11 @@ class BacktestConfig:
     initial_cash: float = 1_000_000.0
     commission_rate: float = 0.0003
     lot_size: int = 100
+    slippage_rate: float = 0.0
+    stamp_duty_rate: float = 0.0
+    minimum_commission: float = 0.0
+    enforce_price_limits: bool = False
+    price_limit_pct: float = 0.10
 
     def __post_init__(self) -> None:
         """校验回测参数。"""
@@ -55,6 +60,12 @@ class BacktestConfig:
             raise ValueError("手续费率不能为负数")
         if self.lot_size <= 0:
             raise ValueError("交易单位必须大于 0")
+        if self.slippage_rate < 0 or self.stamp_duty_rate < 0:
+            raise ValueError("滑点和印花税率不能为负数")
+        if self.minimum_commission < 0:
+            raise ValueError("最低佣金不能为负数")
+        if self.price_limit_pct <= 0 or self.price_limit_pct >= 1:
+            raise ValueError("涨跌停比例必须在 0 和 1 之间")
 
 
 @dataclass
@@ -140,6 +151,11 @@ class BacktestEngine:
                 portfolio=self.portfolio,
                 commission_rate=self.config.commission_rate,
                 lot_size=self.config.lot_size,
+                slippage_rate=self.config.slippage_rate,
+                stamp_duty_rate=self.config.stamp_duty_rate,
+                minimum_commission=self.config.minimum_commission,
+                enforce_price_limits=self.config.enforce_price_limits,
+                price_limit_pct=self.config.price_limit_pct,
             )
 
         pending_orders: List[Order] = []

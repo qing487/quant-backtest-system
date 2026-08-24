@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 from pathlib import Path
 
 import matplotlib
@@ -12,6 +13,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from src.backtest.dual_ma_runner import (
+    DEFAULT_DB_PATH,
+    DEFAULT_UNIVERSE_PATH,
+    read_universe,
+)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REPORT_DIR = PROJECT_ROOT / "data" / "reports"
@@ -20,10 +27,14 @@ STRATEGIES = {
     "momentum": "Momentum",
     "mean_reversion": "Bollinger mean reversion",
 }
+BENCHMARK_LABEL = "CSI 300 Equal-Weight Buy & Hold"
 COLORS = {
     "Dual moving average": "#2563EB",
     "Momentum": "#DC6B3C",
     "Bollinger mean reversion": "#16835A",
+    BENCHMARK_LABEL: "#7C3AED",
+    "CSI 500 Equal-Weight Buy & Hold": "#9333EA",
+    "Cross-sectional Momentum": "#EA580C",
 }
 
 
@@ -59,6 +70,68 @@ def load_equal_weight_nav(
     return strategy_nav
 
 
+def load_equal_weight_buy_hold_nav(
+    db_path: str | Path,
+    stock_codes: list[str],
+    start_date: str | pd.Timestamp,
+    end_date: str | pd.Timestamp,
+    adjust_type: str = "qfq",
+    commission_rate: float = 0.0003,
+    stamp_duty_rate: float = 0.0005,
+) -> pd.Series:
+    """从行情库计算含建仓佣金和期末印花税的等权买入持有净值。
+
+    为保持控制变量，基准只在建仓时扣一次佣金，并在期末按最后市值扣一次
+    卖出印花税；不模拟调仓、滑点和最低佣金。
+    """
+
+    codes = sorted({str(code).zfill(6) for code in stock_codes})
+    if not codes:
+        raise ValueError("基准股票池不能为空")
+    if adjust_type not in {"qfq", "hfq", "none"}:
+        raise ValueError("复权类型必须是 qfq、hfq 或 none")
+    if commission_rate < 0 or stamp_duty_rate < 0:
+        raise ValueError("佣金率和印花税率不能为负数")
+    if commission_rate >= 1 or stamp_duty_rate >= 1:
+        raise ValueError("佣金率和印花税率必须小于 1")
+
+    placeholders = ",".join("?" for _ in codes)
+    query = f"""
+        SELECT stock_code, trade_date, close
+        FROM daily_price
+        WHERE stock_code IN ({placeholders})
+          AND trade_date BETWEEN ? AND ?
+          AND adjust_type = ?
+        ORDER BY trade_date, stock_code
+    """
+    with sqlite3.connect(Path(db_path)) as connection:
+        frame = pd.read_sql_query(
+            query,
+            connection,
+            params=[
+                *codes,
+                str(pd.Timestamp(start_date).date()),
+                str(pd.Timestamp(end_date).date()),
+                adjust_type,
+            ],
+        )
+    if frame.empty:
+        raise ValueError("基准股票池在指定区间没有行情")
+
+    frame["stock_code"] = frame["stock_code"].astype(str).str.zfill(6)
+    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
+    prices = frame.pivot(index="trade_date", columns="stock_code", values="close")
+    prices = prices.reindex(columns=codes).sort_index()
+    # 每只股票以区间内首次可用收盘价建仓，未上市期间资金保持现金。
+    nav = prices / prices.ffill().bfill().iloc[0]
+    nav = nav.ffill().fillna(1.0)
+    nav = nav * (1 - commission_rate)
+    nav.iloc[-1] = nav.iloc[-1] * (1 - stamp_duty_rate)
+    benchmark = nav.mean(axis=1)
+    benchmark.name = "net_value"
+    return benchmark
+
+
 def plot_equity_curves(
     curves: dict[str, pd.Series], output: str | Path, title: str
 ) -> None:
@@ -90,7 +163,12 @@ def plot_equity_curves(
     plt.close(figure)
 
 
-def generate_charts(report_dir: str | Path, as_of: str) -> list[Path]:
+def generate_charts(
+    report_dir: str | Path,
+    as_of: str,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    universe_path: str | Path | None = None,
+) -> list[Path]:
     """生成三张单策略图和一张策略对比图。"""
 
     report_dir = Path(report_dir)
@@ -105,6 +183,17 @@ def generate_charts(report_dir: str | Path, as_of: str) -> list[Path]:
         outputs.append(output)
 
     comparison = report_dir / f"strategy_comparison_csi300_{as_of}_equity_curve.png"
+    first_curve = next(iter(curves.values()))
+    benchmark_codes = read_universe(
+        universe_path or (PROJECT_ROOT / "config" / "universes" / f"csi300_{as_of}.txt")
+    )
+    benchmark = load_equal_weight_buy_hold_nav(
+        db_path,
+        benchmark_codes,
+        first_curve.index.min(),
+        first_curve.index.max(),
+    )
+    curves[BENCHMARK_LABEL] = benchmark
     plot_equity_curves(
         curves=curves,
         output=comparison,
@@ -118,8 +207,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="绘制等权策略净值曲线")
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
     parser.add_argument("--as-of", default="20260818")
+    parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
+    parser.add_argument("--universe-file", type=Path)
     args = parser.parse_args()
-    for output in generate_charts(args.report_dir, args.as_of):
+    for output in generate_charts(args.report_dir, args.as_of, args.db_path, args.universe_file):
         print(output)
     return 0
 

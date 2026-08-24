@@ -12,6 +12,7 @@ from src.data.data_fetcher import (
     fetch_stock_daily,
     fetch_stocks,
     get_csi300_codes,
+    get_csi500_codes,
 )
 
 
@@ -105,6 +106,15 @@ def test_get_csi300_codes_uses_component_code_column(monkeypatch):
     )
 
     assert get_csi300_codes() == ["000001", "600519"]
+
+
+def test_get_csi500_codes_uses_component_code_column(monkeypatch):
+    monkeypatch.setattr(
+        "src.data.data_fetcher.ak.index_stock_cons_csindex",
+        lambda **kwargs: pd.DataFrame({"成分券代码": ["000009", "600519", "000009"]}),
+    )
+
+    assert get_csi500_codes() == ["000009", "600519"]
 
 
 @pytest.mark.parametrize("symbol", ["abc", "1234567", ""])

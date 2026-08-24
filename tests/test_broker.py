@@ -62,3 +62,34 @@ def test_broker_rejects_buy_limit_below_next_open():
     assert broker.execute_order(order, execution_bar(open_price=11.0)) is None
     assert order.status is OrderStatus.REJECTED
     assert portfolio.total_equity == 100_000
+
+
+def test_broker_applies_slippage_stamp_duty_and_minimum_commission():
+    portfolio = Portfolio(initial_cash=100_000)
+    broker = Broker(
+        portfolio=portfolio,
+        commission_rate=0.0003,
+        slippage_rate=0.01,
+        stamp_duty_rate=0.001,
+        minimum_commission=5,
+    )
+    buy = broker.execute_order(Order("600519", OrderSide.BUY, 100), execution_bar(10))
+    assert buy.price == pytest.approx(10.1)
+    assert buy.commission == pytest.approx(5)
+
+    sell = broker.execute_order(Order("600519", OrderSide.SELL, 100), execution_bar(10))
+    assert sell.price == pytest.approx(9.9)
+    assert sell.commission == pytest.approx(5)
+    assert sell.stamp_duty == pytest.approx(0.99)
+
+
+def test_broker_rejects_locked_limit_up_buy():
+    bar = execution_bar(11)
+    bar = Bar(
+        **{**bar.__dict__, "high": 11, "low": 11, "close": 11, "pct_change": 10.0}
+    )
+    broker = Broker(portfolio=Portfolio(initial_cash=100_000), enforce_price_limits=True)
+    order = Order("600519", OrderSide.BUY, 100)
+
+    assert broker.execute_order(order, bar) is None
+    assert order.status is OrderStatus.REJECTED

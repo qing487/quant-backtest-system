@@ -86,3 +86,18 @@ python -m src.factors.batch_loader --stock-code 600519 --force
 
 完整结果保存在 `data/reports/bollinger_tuning_csi300_20260818.csv`。该参数来自
 同一历史区间的样本内选择，不能替代样本外验证或滚动窗口验证。
+
+## 技术面因子
+
+`src/factors/technical.py` 根据 `daily_price` 的 OHLCV 行情计算八类技术面因子：
+
+- 动量：20/60日收益率。
+- 趋势：收盘价相对20日均线偏离、短中长期均线和指数均线。
+- RSI：14日相对强弱指标。
+- MACD：12/26日指数平滑异同移动平均线及信号线、柱体。
+- 布林带：20日 `%B` 和带宽。
+- ATR：20日平均真实波幅及其占价格比例。
+- 波动率：20日收益率滚动标准差。
+- 成交量：OBV 和20日成交量比率。
+
+通过 `compute_technical_factors()` 统一计算。因子使用当日收盘数据，实际交易信号应在回测中错开到下一交易日成交。

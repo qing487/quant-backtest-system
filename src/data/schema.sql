@@ -103,6 +103,33 @@ CREATE TABLE IF NOT EXISTS factor_values (
     PRIMARY KEY (stock_code, report_date)
 );
 
+CREATE TABLE IF NOT EXISTS technical_factor_values (
+    stock_code TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    adjust_type TEXT NOT NULL CHECK (adjust_type IN ('qfq', 'hfq', 'none')),
+    return_5d REAL,
+    return_20d REAL,
+    return_60d REAL,
+    sma_5 REAL,
+    sma_20 REAL,
+    sma_60 REAL,
+    ema_5 REAL,
+    ema_20 REAL,
+    close_to_sma_20 REAL,
+    rsi_14 REAL,
+    macd REAL,
+    macd_signal REAL,
+    macd_hist REAL,
+    bollinger_pctb_20 REAL,
+    bollinger_bandwidth_20 REAL,
+    atr_20 REAL,
+    atr_pct_20 REAL,
+    volatility_20 REAL,
+    obv REAL,
+    volume_ratio_20 REAL,
+    PRIMARY KEY (stock_code, trade_date, adjust_type)
+);
+
 DROP INDEX IF EXISTS idx_stock_code;
 DROP INDEX IF EXISTS idx_trade_date;
 DROP INDEX IF EXISTS idx_adjust_type;
@@ -112,3 +139,6 @@ CREATE INDEX IF NOT EXISTS idx_date_stock
 
 CREATE INDEX IF NOT EXISTS idx_stock_date
     ON daily_price(stock_code, trade_date);
+
+CREATE INDEX IF NOT EXISTS idx_technical_factor_date_stock
+    ON technical_factor_values(trade_date, stock_code);

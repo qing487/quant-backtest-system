@@ -15,7 +15,7 @@ from typing import Iterable
 import math
 
 from src.data.data_feed import DataFeed
-from src.data.data_fetcher import get_csi300_codes
+from src.data.data_fetcher import get_csi300_codes, get_csi500_codes
 from src.engine.engine import BacktestConfig, BacktestEngine
 from src.strategy.dual_ma import DualMovingAverageStrategy
 from src.backtest.reporting import write_daily_equity_report
@@ -72,7 +72,7 @@ class DualMAResult:
 
 
 def read_universe(path: str | Path = DEFAULT_UNIVERSE_PATH) -> list[str]:
-    """读取股票池；支持 ``@csi300`` 和注释。"""
+    """读取股票池；支持 ``@csi300``、``@csi500`` 和注释。"""
 
     codes: list[str] = []
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
@@ -81,6 +81,8 @@ def read_universe(path: str | Path = DEFAULT_UNIVERSE_PATH) -> list[str]:
             continue
         if line.lower() == "@csi300":
             codes.extend(get_csi300_codes())
+        elif line.lower() == "@csi500":
+            codes.extend(get_csi500_codes())
         else:
             code = line.zfill(6)
             if len(code) != 6 or not code.isdigit():
@@ -98,12 +100,24 @@ def run_dual_ma(
     long_window: int = 20,
     initial_cash: float = 1_000_000.0,
     adjust_type: str = "qfq",
+    slippage_rate: float = 0.0,
+    stamp_duty_rate: float = 0.0,
+    minimum_commission: float = 0.0,
+    enforce_price_limits: bool = False,
 ) -> tuple[list[DualMAResult], list[str]]:
     """逐只回测股票池，返回成功结果和失败代码。"""
 
     results: list[DualMAResult] = []
     failures: list[str] = []
-    config = BacktestConfig(start_date=start_date, end_date=end_date, initial_cash=initial_cash)
+    config = BacktestConfig(
+        start_date=start_date,
+        end_date=end_date,
+        initial_cash=initial_cash,
+        slippage_rate=slippage_rate,
+        stamp_duty_rate=stamp_duty_rate,
+        minimum_commission=minimum_commission,
+        enforce_price_limits=enforce_price_limits,
+    )
     for raw_code in sorted(set(stock_codes)):
         code = str(raw_code).zfill(6)
         try:
@@ -138,6 +152,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--equity-output", type=Path)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--slippage-rate", type=float, default=0.0)
+    parser.add_argument("--stamp-duty-rate", type=float, default=0.0)
+    parser.add_argument("--minimum-commission", type=float, default=0.0)
+    parser.add_argument("--enforce-price-limits", action="store_true")
     return parser
 
 
@@ -148,7 +166,18 @@ def main() -> int:
         if args.limit <= 0:
             raise SystemExit("--limit 必须为正整数")
         codes = codes[: args.limit]
-    results, failures = run_dual_ma(codes, args.start_date, args.end_date, args.db_path, args.short_window, args.long_window)
+    results, failures = run_dual_ma(
+        codes,
+        args.start_date,
+        args.end_date,
+        args.db_path,
+        args.short_window,
+        args.long_window,
+        slippage_rate=args.slippage_rate,
+        stamp_duty_rate=args.stamp_duty_rate,
+        minimum_commission=args.minimum_commission,
+        enforce_price_limits=args.enforce_price_limits,
+    )
     rows = [{"stock_code": r.stock_code, "bars": r.bars, "trades": r.trades, "initial_equity": round(r.initial_equity, 2), "final_equity": round(r.final_equity, 2), "return_rate": round(r.return_rate, 6), "annualized_return": round(r.annualized_return, 6), "max_drawdown": round(r.max_drawdown, 6), "sharpe_ratio": round(r.sharpe_ratio, 6)} for r in results]
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

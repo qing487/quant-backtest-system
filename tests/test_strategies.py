@@ -136,6 +136,45 @@ def test_mean_reversion_trades_at_bollinger_bands():
     assert sell_orders[-1].side is OrderSide.SELL
 
 
+def test_mean_reversion_stops_out_after_five_percent_loss():
+    """A held position should be sold when the close reaches the stop loss."""
+
+    portfolio = Portfolio(
+        initial_cash=1_000,
+        positions={
+            "600519": Position(
+                symbol="600519", quantity=100, average_cost=100, market_price=100
+            )
+        },
+    )
+    strategy = MeanReversionStrategy(window=30, stop_loss_pct=0.05)
+
+    orders = feed_prices(strategy, [94.99], portfolio)
+
+    assert orders[-1] is not None
+    assert orders[-1].side is OrderSide.SELL
+    assert orders[-1].quantity == 100
+
+
+def test_mean_reversion_does_not_stop_out_at_exact_threshold():
+    """A loss must exceed, rather than merely reach, the configured threshold."""
+
+    portfolio = Portfolio(
+        initial_cash=1_000,
+        positions={
+            "600519": Position(
+                symbol="600519", quantity=100, average_cost=100, market_price=100
+            )
+        },
+    )
+
+    orders = feed_prices(
+        MeanReversionStrategy(window=30, stop_loss_pct=0.05), [95], portfolio
+    )
+
+    assert orders[-1] is None
+
+
 @pytest.mark.parametrize(
     "strategy",
     [

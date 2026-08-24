@@ -18,6 +18,11 @@ class Broker:
     portfolio: Portfolio
     commission_rate: float = 0.0003
     lot_size: int = 100
+    slippage_rate: float = 0.0
+    stamp_duty_rate: float = 0.0
+    minimum_commission: float = 0.0
+    enforce_price_limits: bool = False
+    price_limit_pct: float = 0.10
 
     def __post_init__(self) -> None:
         """校验券商参数。"""
@@ -26,6 +31,12 @@ class Broker:
             raise ValueError("手续费率不能为负数")
         if self.lot_size <= 0:
             raise ValueError("交易单位必须大于 0")
+        if self.slippage_rate < 0 or self.stamp_duty_rate < 0:
+            raise ValueError("滑点和印花税率不能为负数")
+        if self.minimum_commission < 0:
+            raise ValueError("最低佣金不能为负数")
+        if self.price_limit_pct <= 0 or self.price_limit_pct >= 1:
+            raise ValueError("涨跌停比例必须在 0 和 1 之间")
 
     def execute_order(self, order: Order, execution_bar: Bar) -> Optional[Trade]:
         """使用 T+1 日开盘价执行订单。
@@ -39,17 +50,25 @@ class Broker:
         """
 
         order.status = OrderStatus.SUBMITTED
-        price = execution_bar.open
+        price = execution_bar.open * (
+            1 + self.slippage_rate
+            if order.side is OrderSide.BUY
+            else 1 - self.slippage_rate
+        )
         if order.symbol != execution_bar.stock_code:
             return self._reject(order)
         if order.side is OrderSide.BUY and order.quantity % self.lot_size != 0:
             return self._reject(order)
         if not self._limit_price_allows_fill(order, price):
             return self._reject(order)
+        if not self._price_limit_allows_fill(order, execution_bar):
+            return self._reject(order)
 
-        commission = price * order.quantity * self.commission_rate
+        gross_amount = price * order.quantity
+        commission = max(gross_amount * self.commission_rate, self.minimum_commission)
+        stamp_duty = gross_amount * self.stamp_duty_rate if order.side is OrderSide.SELL else 0.0
         if order.side is OrderSide.BUY:
-            required_cash = price * order.quantity + commission
+            required_cash = gross_amount + commission
             if float(self.portfolio.cash) < required_cash:
                 return self._reject(order)
         elif order.side is OrderSide.SELL:
@@ -66,6 +85,7 @@ class Broker:
             quantity=order.quantity,
             price=price,
             commission=commission,
+            stamp_duty=stamp_duty,
             traded_at=datetime.combine(execution_bar.trade_date, time.min),
         )
         self.portfolio.apply_trade(trade)
@@ -81,6 +101,18 @@ class Broker:
         if order.side is OrderSide.BUY:
             return open_price <= float(order.limit_price)
         return open_price >= float(order.limit_price)
+
+    def _price_limit_allows_fill(self, order: Order, bar: Bar) -> bool:
+        """拒绝开盘即封死涨跌停的订单（需行情含涨跌幅字段）。"""
+
+        if not self.enforce_price_limits or bar.pct_change is None:
+            return True
+        locked_limit = abs(float(bar.pct_change)) >= self.price_limit_pct * 100 - 1e-9
+        if not locked_limit or not (bar.open == bar.high == bar.low):
+            return True
+        if order.side is OrderSide.BUY:
+            return float(bar.pct_change) < 0
+        return float(bar.pct_change) > 0
 
     @staticmethod
     def _reject(order: Order) -> None:

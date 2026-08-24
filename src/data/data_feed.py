@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import List, Optional, Union
@@ -50,6 +50,7 @@ class Bar:
     change: Optional[float]
     turnover_rate: Optional[float]
     adjust_type: str
+    technical_factors: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """校验 Bar 与数据库行情约束保持一致。"""
@@ -128,24 +129,43 @@ class DataFeed:
         if adjust_type not in ADJUST_TYPES:
             raise ValueError("复权类型必须是 qfq、hfq 或 none")
 
-        clauses = ["stock_code = ?", "adjust_type = ?"]
+        clauses = ["daily_price.stock_code = ?", "daily_price.adjust_type = ?"]
         parameters = [normalized_code, adjust_type]
         if start_date is not None:
-            clauses.append("trade_date >= ?")
+            clauses.append("daily_price.trade_date >= ?")
             parameters.append(start_date.isoformat())
         if end_date is not None:
-            clauses.append("trade_date <= ?")
+            clauses.append("daily_price.trade_date <= ?")
             parameters.append(end_date.isoformat())
 
+        factor_select = """
+                   tf.return_20d, tf.return_60d, tf.close_to_sma_20,
+                   tf.rsi_14, tf.macd, tf.macd_signal, tf.macd_hist,
+                   tf.bollinger_pctb_20, tf.bollinger_bandwidth_20,
+                   tf.atr_20, tf.atr_pct_20, tf.volatility_20,
+                   tf.obv, tf.volume_ratio_20"""
+        factor_join = """
+            LEFT JOIN technical_factor_values tf
+              ON tf.stock_code = daily_price.stock_code
+             AND tf.trade_date = daily_price.trade_date
+             AND tf.adjust_type = daily_price.adjust_type"""
         query = f"""
-            SELECT stock_code, trade_date, open, high, low, close,
-                   volume, amount, amplitude, pct_change, change,
-                   turnover_rate, adjust_type
+            SELECT daily_price.stock_code, daily_price.trade_date, daily_price.open,
+                   daily_price.high, daily_price.low, daily_price.close,
+                   daily_price.volume, daily_price.amount, daily_price.amplitude,
+                   daily_price.pct_change, daily_price.change,
+                   daily_price.turnover_rate, daily_price.adjust_type,{factor_select}
             FROM daily_price
+            {factor_join}
             WHERE {' AND '.join(clauses)}
-            ORDER BY trade_date ASC
+            ORDER BY daily_price.trade_date ASC
         """
         with sqlite3.connect(str(self.db_path)) as connection:
+            has_factors = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_factor_values'"
+            ).fetchone()
+            if not has_factors:
+                query = query.replace(f",{factor_select}", "").replace(factor_join, "")
             rows = connection.execute(query, parameters).fetchall()
 
         if not rows:
@@ -217,4 +237,10 @@ def _row_to_bar(row: tuple) -> Bar:
         change=None if row[10] is None else float(row[10]),
         turnover_rate=None if row[11] is None else float(row[11]),
         adjust_type=row[12],
+        technical_factors={
+            name: float(value) for name, value in zip(
+                ("return_20d", "return_60d", "close_to_sma_20", "rsi_14", "macd", "macd_signal", "macd_hist", "bollinger_pctb_20", "bollinger_bandwidth_20", "atr_20", "atr_pct_20", "volatility_20", "obv", "volume_ratio_20"),
+                row[13:],
+            ) if value is not None
+        },
     )

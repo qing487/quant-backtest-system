@@ -132,7 +132,7 @@ class Portfolio:
     def _apply_buy(self, trade: Trade) -> None:
         """执行买入成交记账。"""
 
-        total_cost = trade.gross_amount + trade.commission
+        total_cost = trade.gross_amount + trade.total_fees
         if float(self.cash) < total_cost:
             raise ValueError("可用资金不足")
 
@@ -155,7 +155,7 @@ class Portfolio:
         if position is None or position.quantity < trade.quantity:
             raise ValueError("可卖持仓不足")
 
-        self.cash = float(self.cash) + trade.gross_amount - trade.commission
+        self.cash = float(self.cash) + trade.gross_amount - trade.total_fees
         position.quantity -= trade.quantity
         position.market_price = trade.price
         if position.quantity == 0:

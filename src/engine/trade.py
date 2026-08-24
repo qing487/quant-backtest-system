@@ -90,6 +90,7 @@ class Trade:
     quantity: int
     price: float
     commission: float = 0.0
+    stamp_duty: float = 0.0
     traded_at: datetime = field(default_factory=datetime.now)
 
     def __post_init__(self) -> None:
@@ -104,6 +105,14 @@ class Trade:
             raise ValueError("成交价格必须大于 0")
         if self.commission < 0:
             raise ValueError("手续费不能为负数")
+        if self.stamp_duty < 0:
+            raise ValueError("印花税不能为负数")
+
+    @property
+    def total_fees(self) -> float:
+        """返回手续费与印花税合计。"""
+
+        return self.commission + self.stamp_duty
 
     @property
     def gross_amount(self) -> float:

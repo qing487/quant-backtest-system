@@ -46,6 +46,7 @@ def test_run_and_write_report(tmp_path):
         "initial_equity",
         "final_equity",
         "return_rate",
+        "annualized_return",
         "max_drawdown",
         "sharpe_ratio",
     }
@@ -79,6 +80,7 @@ def test_result_calculates_risk_metrics_from_daily_equity():
     )
 
     assert result.max_drawdown == pytest.approx(0.25)
+    assert result.annualized_return == pytest.approx((110 / 100) ** (252 / 4) - 1)
     assert math.isfinite(result.sharpe_ratio)
 
 
