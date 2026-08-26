@@ -53,6 +53,8 @@ OUTPUT_COLUMNS = (
 
 
 def _normalize_stock_code(stock_code: str) -> str:
+    """Normalize and validate a six-digit A-share stock code."""
+
     code = str(stock_code).strip().upper().split(".", maxsplit=1)[0]
     if code.endswith(".0"):
         code = code[:-2]
@@ -65,6 +67,8 @@ def _normalize_stock_code(stock_code: str) -> str:
 
 
 def _normalize_date(value: str | date | datetime) -> str:
+    """Normalize a date-like input to the provider's compact date format."""
+
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
@@ -81,6 +85,8 @@ def _normalize_date(value: str | date | datetime) -> str:
 def _normalize_frame(
     dataframe: pd.DataFrame, stock_code: str, adjust_type: str
 ) -> pd.DataFrame:
+    """Normalize an AKShare response to canonical daily-price columns."""
+
     if dataframe.empty:
         return pd.DataFrame(columns=OUTPUT_COLUMNS)
 
@@ -181,11 +187,7 @@ def get_csi300_codes() -> list[str]:
     # 中证接口包含成分日期和交易所字段，返回当前 300 个唯一成分股。
     dataframe = ak.index_stock_cons_csindex(symbol=CSI300_INDEX_SYMBOL)
     code_column = next(
-        (
-            column
-            for column in ("成分券代码", "品种代码", "代码")
-            if column in dataframe
-        ),
+        (column for column in ("成分券代码", "品种代码", "代码") if column in dataframe),
         None,
     )
     if code_column is None:
@@ -200,11 +202,7 @@ def get_csi500_codes() -> list[str]:
 
     dataframe = ak.index_stock_cons_csindex(symbol=CSI500_INDEX_SYMBOL)
     code_column = next(
-        (
-            column
-            for column in ("成分券代码", "品种代码", "代码")
-            if column in dataframe
-        ),
+        (column for column in ("成分券代码", "品种代码", "代码") if column in dataframe),
         None,
     )
     if code_column is None:
@@ -252,6 +250,8 @@ def fetch_stocks(
 
 
 def main() -> int:
+    """Run the market-data download command-line workflow."""
+
     parser = argparse.ArgumentParser(description="获取沪深 300 日线行情")
     parser.add_argument("symbols", nargs="*", help="股票代码，例如 000001 600519")
     parser.add_argument("--start-date", default=DEFAULT_START_DATE)

@@ -4,9 +4,10 @@ import argparse
 import sqlite3
 from pathlib import Path
 
+from config.settings import DATABASE_PATH
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "database" / "stock_data.db"
+
+DEFAULT_DB_PATH = DATABASE_PATH
 
 CREATE_DAILY_PRICE_V3_SQL = """
 CREATE TABLE daily_price_v3 (
@@ -43,6 +44,8 @@ CREATE TABLE daily_price_v3 (
 
 
 def _table_sql(conn: sqlite3.Connection, table_name: str) -> str | None:
+    """Return the CREATE TABLE SQL for a SQLite table when present."""
+
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
         (table_name,),
@@ -51,6 +54,8 @@ def _table_sql(conn: sqlite3.Connection, table_name: str) -> str | None:
 
 
 def _has_created_at(conn: sqlite3.Connection) -> bool:
+    """Return whether daily_price already contains the v3 audit column."""
+
     return any(
         row[1] == "created_at"
         for row in conn.execute("PRAGMA table_info('daily_price')")
@@ -58,6 +63,8 @@ def _has_created_at(conn: sqlite3.Connection) -> bool:
 
 
 def _ensure_indexes(conn: sqlite3.Connection) -> None:
+    """Create the canonical daily-price indexes after migration."""
+
     conn.executescript(
         """
         DROP INDEX IF EXISTS idx_stock_code;
@@ -148,6 +155,8 @@ def migrate_database(db_path: Path) -> dict[str, int | bool]:
 
 
 def main() -> None:
+    """Run the v3 database migration command-line workflow."""
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "database",

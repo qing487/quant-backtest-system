@@ -13,15 +13,17 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from src.backtest.dual_ma_runner import (
-    DEFAULT_DB_PATH,
-    DEFAULT_UNIVERSE_PATH,
-    read_universe,
+from config.settings import (
+    DATABASE_PATH,
+    DEFAULT_COMMISSION_RATE,
+    DEFAULT_INITIAL_CASH,
+    DEFAULT_STAMP_DUTY_RATE,
+    PROJECT_ROOT,
+    REPORT_DIR,
 )
 
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_REPORT_DIR = PROJECT_ROOT / "data" / "reports"
+DEFAULT_DB_PATH = DATABASE_PATH
+DEFAULT_REPORT_DIR = REPORT_DIR
 STRATEGIES = {
     "dual_ma": "Dual moving average",
     "momentum": "Momentum",
@@ -29,6 +31,7 @@ STRATEGIES = {
 }
 BENCHMARK_LABEL = "CSI 300 Equal-Weight Buy & Hold"
 COLORS = {
+    "Strategy": "#2563EB",
     "Dual moving average": "#2563EB",
     "Momentum": "#DC6B3C",
     "Bollinger mean reversion": "#16835A",
@@ -39,7 +42,7 @@ COLORS = {
 
 
 def load_equal_weight_nav(
-    path: str | Path, initial_equity: float = 1_000_000.0
+    path: str | Path, initial_equity: float = DEFAULT_INITIAL_CASH
 ) -> pd.Series:
     """将逐股账户权益聚合为等权策略净值。"""
 
@@ -76,8 +79,8 @@ def load_equal_weight_buy_hold_nav(
     start_date: str | pd.Timestamp,
     end_date: str | pd.Timestamp,
     adjust_type: str = "qfq",
-    commission_rate: float = 0.0003,
-    stamp_duty_rate: float = 0.0005,
+    commission_rate: float = DEFAULT_COMMISSION_RATE,
+    stamp_duty_rate: float = DEFAULT_STAMP_DUTY_RATE,
 ) -> pd.Series:
     """从行情库计算含建仓佣金和期末印花税的等权买入持有净值。
 
@@ -171,6 +174,8 @@ def generate_charts(
 ) -> list[Path]:
     """生成三张单策略图和一张策略对比图。"""
 
+    from src.backtest.dual_ma_runner import read_universe
+
     report_dir = Path(report_dir)
     curves: dict[str, pd.Series] = {}
     outputs: list[Path] = []
@@ -179,7 +184,11 @@ def generate_charts(
         curve = load_equal_weight_nav(source)
         curves[label] = curve
         output = report_dir / f"{strategy}_csi300_{as_of}_equity_curve.png"
-        plot_equity_curves(curves={label: curve}, output=output, title=f"{label} - CSI 300 Equal-Weight Net Value")
+        plot_equity_curves(
+            curves={label: curve},
+            output=output,
+            title=f"{label} - CSI 300 Equal-Weight Net Value",
+        )
         outputs.append(output)
 
     comparison = report_dir / f"strategy_comparison_csi300_{as_of}_equity_curve.png"
@@ -204,13 +213,17 @@ def generate_charts(
 
 
 def main() -> int:
+    """Generate equity-curve charts from command-line arguments."""
+
     parser = argparse.ArgumentParser(description="绘制等权策略净值曲线")
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
     parser.add_argument("--as-of", default="20260818")
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--universe-file", type=Path)
     args = parser.parse_args()
-    for output in generate_charts(args.report_dir, args.as_of, args.db_path, args.universe_file):
+    for output in generate_charts(
+        args.report_dir, args.as_of, args.db_path, args.universe_file
+    ):
         print(output)
     return 0
 

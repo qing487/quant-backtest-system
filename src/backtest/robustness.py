@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable
 
+from config.settings import DEFAULT_INITIAL_CASH
 from src.backtest.dual_ma_runner import (
     DEFAULT_DB_PATH,
     DEFAULT_UNIVERSE_PATH,
@@ -22,6 +23,8 @@ from src.visualization.equity_curve import load_equal_weight_buy_hold_nav
 
 @dataclass(frozen=True)
 class RobustnessResult:
+    """Metrics for one extreme-return exclusion scenario."""
+
     strategy: str
     exclusion: str
     excluded_count: int
@@ -36,6 +39,8 @@ class RobustnessResult:
 
 @dataclass(frozen=True)
 class MomentumBenchmarkComparison:
+    """Momentum and benchmark metrics after excluding top-return symbols."""
+
     excluded_codes: tuple[str, ...]
     stocks: int
     strategy_average_return_rate: float
@@ -88,7 +93,7 @@ def analyze_top_return_exclusions(
     end_date: date,
     strategy: str,
     db_path: str | Path = DEFAULT_DB_PATH,
-    initial_cash: float = 1_000_000.0,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
     short_window: int = 5,
     long_window: int = 20,
 ) -> tuple[list[RobustnessResult], list[str]]:
@@ -106,7 +111,11 @@ def analyze_top_return_exclusions(
         long_window,
     )
     ranked = sorted(baseline, key=lambda item: item.return_rate, reverse=True)
-    scenarios = [("top_10_percent", max(1, math.ceil(len(ranked) * 0.10))), ("top_5", 5), ("top_1", 1)]
+    scenarios = [
+        ("top_10_percent", max(1, math.ceil(len(ranked) * 0.10))),
+        ("top_5", 5),
+        ("top_1", 1),
+    ]
     results: list[RobustnessResult] = []
     for label, count in scenarios:
         excluded = tuple(item.stock_code for item in ranked[: min(count, len(ranked))])
@@ -139,11 +148,22 @@ def analyze_top_return_exclusions(
     return results, baseline_failures
 
 
-def write_robustness_report(results: Iterable[RobustnessResult], output: str | Path) -> None:
+def write_robustness_report(
+    results: Iterable[RobustnessResult], output: str | Path
+) -> None:
+    """Write robustness scenario metrics to CSV."""
+
     fields = [
-        "strategy", "exclusion", "excluded_count", "excluded_codes", "stocks",
-        "failures", "average_return_rate", "average_annualized_return",
-        "average_max_drawdown", "average_sharpe_ratio",
+        "strategy",
+        "exclusion",
+        "excluded_count",
+        "excluded_codes",
+        "stocks",
+        "failures",
+        "average_return_rate",
+        "average_annualized_return",
+        "average_max_drawdown",
+        "average_sharpe_ratio",
     ]
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,21 +171,27 @@ def write_robustness_report(results: Iterable[RobustnessResult], output: str | P
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for result in results:
-            writer.writerow({
-                "strategy": result.strategy,
-                "exclusion": result.exclusion,
-                "excluded_count": result.excluded_count,
-                "excluded_codes": ";".join(result.excluded_codes),
-                "stocks": result.stocks,
-                "failures": result.failures,
-                "average_return_rate": round(result.average_return_rate, 6),
-                "average_annualized_return": round(result.average_annualized_return, 6),
-                "average_max_drawdown": round(result.average_max_drawdown, 6),
-                "average_sharpe_ratio": round(result.average_sharpe_ratio, 6),
-            })
+            writer.writerow(
+                {
+                    "strategy": result.strategy,
+                    "exclusion": result.exclusion,
+                    "excluded_count": result.excluded_count,
+                    "excluded_codes": ";".join(result.excluded_codes),
+                    "stocks": result.stocks,
+                    "failures": result.failures,
+                    "average_return_rate": round(result.average_return_rate, 6),
+                    "average_annualized_return": round(
+                        result.average_annualized_return, 6
+                    ),
+                    "average_max_drawdown": round(result.average_max_drawdown, 6),
+                    "average_sharpe_ratio": round(result.average_sharpe_ratio, 6),
+                }
+            )
 
 
 def _series_metrics(series) -> tuple[float, float, float, float]:
+    """Calculate return, annualized return, drawdown, and Sharpe for a series."""
+
     values = [float(value) for value in series]
     if not values or values[0] <= 0:
         return 0.0, 0.0, 0.0, 0.0
@@ -176,7 +202,11 @@ def _series_metrics(series) -> tuple[float, float, float, float]:
     for value in values:
         peak = max(peak, value)
         max_drawdown = max(max_drawdown, (peak - value) / peak)
-    returns = [current / previous - 1 for previous, current in zip(values, values[1:]) if previous > 0]
+    returns = [
+        current / previous - 1
+        for previous, current in zip(values, values[1:])
+        if previous > 0
+    ]
     if len(returns) < 2:
         sharpe = 0.0
     else:
@@ -192,7 +222,7 @@ def compare_momentum_after_top5(
     start_date: date,
     end_date: date,
     db_path: str | Path = DEFAULT_DB_PATH,
-    initial_cash: float = 1_000_000.0,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
 ) -> tuple[MomentumBenchmarkComparison, list[str]]:
     """在剔除动量收益最高五只股票后，对比动量与含成本基准。"""
 
@@ -208,17 +238,31 @@ def compare_momentum_after_top5(
     )
     if not strategy_results:
         raise ValueError("剔除 top5 后没有可用的动量回测结果")
-    start = min(item.equity_history[0][0] for item in strategy_results if item.equity_history)
-    end = max(item.equity_history[-1][0] for item in strategy_results if item.equity_history)
+    start = min(
+        item.equity_history[0][0] for item in strategy_results if item.equity_history
+    )
+    end = max(
+        item.equity_history[-1][0] for item in strategy_results if item.equity_history
+    )
     benchmark = load_equal_weight_buy_hold_nav(db_path, remaining, start, end)
     benchmark_metrics = _series_metrics(benchmark)
     comparison = MomentumBenchmarkComparison(
         excluded_codes=excluded,
         stocks=len(strategy_results),
-        strategy_average_return_rate=sum(item.return_rate for item in strategy_results) / len(strategy_results),
-        strategy_average_annualized_return=sum(item.annualized_return for item in strategy_results) / len(strategy_results),
-        strategy_average_max_drawdown=sum(item.max_drawdown for item in strategy_results) / len(strategy_results),
-        strategy_average_sharpe_ratio=sum(item.sharpe_ratio for item in strategy_results) / len(strategy_results),
+        strategy_average_return_rate=sum(item.return_rate for item in strategy_results)
+        / len(strategy_results),
+        strategy_average_annualized_return=sum(
+            item.annualized_return for item in strategy_results
+        )
+        / len(strategy_results),
+        strategy_average_max_drawdown=sum(
+            item.max_drawdown for item in strategy_results
+        )
+        / len(strategy_results),
+        strategy_average_sharpe_ratio=sum(
+            item.sharpe_ratio for item in strategy_results
+        )
+        / len(strategy_results),
         benchmark_return_rate=benchmark_metrics[0],
         benchmark_annualized_return=benchmark_metrics[1],
         benchmark_max_drawdown=benchmark_metrics[2],
@@ -238,34 +282,55 @@ def write_momentum_benchmark_comparison(
         writer = csv.DictWriter(
             handle,
             fieldnames=[
-                "excluded_codes", "stocks", "strategy_average_return_rate",
-                "strategy_average_annualized_return", "strategy_average_max_drawdown",
-                "strategy_average_sharpe_ratio", "benchmark_return_rate",
-                "benchmark_annualized_return", "benchmark_max_drawdown",
+                "excluded_codes",
+                "stocks",
+                "strategy_average_return_rate",
+                "strategy_average_annualized_return",
+                "strategy_average_max_drawdown",
+                "strategy_average_sharpe_ratio",
+                "benchmark_return_rate",
+                "benchmark_annualized_return",
+                "benchmark_max_drawdown",
                 "benchmark_sharpe_ratio",
             ],
         )
         writer.writeheader()
-        writer.writerow({
-            "excluded_codes": ";".join(comparison.excluded_codes),
-            "stocks": comparison.stocks,
-            "strategy_average_return_rate": round(comparison.strategy_average_return_rate, 6),
-            "strategy_average_annualized_return": round(comparison.strategy_average_annualized_return, 6),
-            "strategy_average_max_drawdown": round(comparison.strategy_average_max_drawdown, 6),
-            "strategy_average_sharpe_ratio": round(comparison.strategy_average_sharpe_ratio, 6),
-            "benchmark_return_rate": round(comparison.benchmark_return_rate, 6),
-            "benchmark_annualized_return": round(comparison.benchmark_annualized_return, 6),
-            "benchmark_max_drawdown": round(comparison.benchmark_max_drawdown, 6),
-            "benchmark_sharpe_ratio": round(comparison.benchmark_sharpe_ratio, 6),
-        })
+        writer.writerow(
+            {
+                "excluded_codes": ";".join(comparison.excluded_codes),
+                "stocks": comparison.stocks,
+                "strategy_average_return_rate": round(
+                    comparison.strategy_average_return_rate, 6
+                ),
+                "strategy_average_annualized_return": round(
+                    comparison.strategy_average_annualized_return, 6
+                ),
+                "strategy_average_max_drawdown": round(
+                    comparison.strategy_average_max_drawdown, 6
+                ),
+                "strategy_average_sharpe_ratio": round(
+                    comparison.strategy_average_sharpe_ratio, 6
+                ),
+                "benchmark_return_rate": round(comparison.benchmark_return_rate, 6),
+                "benchmark_annualized_return": round(
+                    comparison.benchmark_annualized_return, 6
+                ),
+                "benchmark_max_drawdown": round(comparison.benchmark_max_drawdown, 6),
+                "benchmark_sharpe_ratio": round(comparison.benchmark_sharpe_ratio, 6),
+            }
+        )
 
 
 def main() -> int:
+    """Run the robustness-analysis command-line workflow."""
+
     parser = argparse.ArgumentParser(description="分析剔除极端收益股票后的策略稳健性")
     parser.add_argument("strategy", choices=("dual_ma", "momentum", "mean_reversion"))
     parser.add_argument("--universe-file", type=Path, default=DEFAULT_UNIVERSE_PATH)
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2015, 1, 1))
-    parser.add_argument("--end-date", type=date.fromisoformat, default=date(2026, 8, 18))
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2015, 1, 1)
+    )
+    parser.add_argument("--end-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--short-window", type=int, default=5)
     parser.add_argument("--long-window", type=int, default=20)
@@ -273,7 +338,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     results, failures = analyze_top_return_exclusions(
-        read_universe(args.universe_file), args.start_date, args.end_date,
+        read_universe(args.universe_file),
+        args.start_date,
+        args.end_date,
         args.strategy,
         args.db_path,
         short_window=args.short_window,

@@ -4,9 +4,21 @@ data:
   database_dir: data/database
 
 database:
-  url: sqlite:///data/database/backtest.db
+  path: data/database/stock_data.db
+  url: sqlite:///data/database/stock_data.db
 
 backtest:
   initial_cash: 1000000
   commission_rate: 0.0003
+  stamp_duty_rate: 0.0005
+  lot_size: 100
+  slippage_rate: 0.0
+  minimum_commission: 0.0
+  adjust_type: qfq
 
+reports:
+  output_dir: data/reports
+
+# AKShare public endpoints used by this project do not require an API key.
+# Never place credentials in this file; use environment variables when adding
+# a provider that requires authentication.

@@ -12,12 +12,26 @@ from typing import Iterable
 
 import pandas as pd
 
-from src.backtest.dual_ma_runner import DEFAULT_DB_PATH, DEFAULT_UNIVERSE_PATH, read_universe
-from src.visualization.equity_curve import load_equal_weight_buy_hold_nav, plot_equity_curves
+from config.settings import (
+    DEFAULT_COMMISSION_RATE,
+    DEFAULT_INITIAL_CASH,
+    DEFAULT_STAMP_DUTY_RATE,
+)
+from src.backtest.dual_ma_runner import (
+    DEFAULT_DB_PATH,
+    DEFAULT_UNIVERSE_PATH,
+    read_universe,
+)
+from src.visualization.equity_curve import (
+    load_equal_weight_buy_hold_nav,
+    plot_equity_curves,
+)
 
 
 @dataclass(frozen=True)
 class CrossSectionalResult:
+    """Portfolio-level result from one cross-sectional momentum run."""
+
     stock_count: int
     missing_codes: tuple[str, ...]
     lookback: int
@@ -27,16 +41,22 @@ class CrossSectionalResult:
 
     @property
     def return_rate(self) -> float:
+        """Return the cumulative strategy return."""
+
         return self.equity_history[-1][1] - 1 if self.equity_history else 0.0
 
     @property
     def annualized_return(self) -> float:
+        """Return the 252-trading-day annualized strategy return."""
+
         if not self.equity_history:
             return 0.0
         return self.equity_history[-1][1] ** (252 / len(self.equity_history)) - 1
 
     @property
     def max_drawdown(self) -> float:
+        """Return the maximum peak-to-trough loss as a positive ratio."""
+
         peak = 1.0
         drawdown = 0.0
         for _, value in self.equity_history:
@@ -46,6 +66,8 @@ class CrossSectionalResult:
 
     @property
     def sharpe_ratio(self) -> float:
+        """Return the annualized zero-risk-free-rate Sharpe ratio."""
+
         values = [value for _, value in self.equity_history]
         returns = [b / a - 1 for a, b in zip(values, values[1:]) if a > 0]
         if len(returns) < 2:
@@ -93,6 +115,8 @@ def load_close_matrix(
     start_date: date,
     end_date: date,
 ) -> tuple[pd.DataFrame, list[str]]:
+    """Load an aligned close-price matrix and return missing symbols."""
+
     codes = sorted({str(code).zfill(6) for code in stock_codes})
     placeholders = ",".join("?" for _ in codes)
     query = f"""
@@ -113,7 +137,9 @@ def load_close_matrix(
         raise ValueError("股票池在指定区间没有行情")
     frame["stock_code"] = frame["stock_code"].astype(str).str.zfill(6)
     frame["trade_date"] = pd.to_datetime(frame["trade_date"])
-    prices = frame.pivot(index="trade_date", columns="stock_code", values="close").sort_index()
+    prices = frame.pivot(
+        index="trade_date", columns="stock_code", values="close"
+    ).sort_index()
     available = sorted(set(prices.columns))
     missing = sorted(set(codes) - set(available))
     return prices, missing
@@ -127,9 +153,9 @@ def run_cross_sectional_momentum(
     lookback: int = 20,
     rebalance_period: int = 20,
     top_n: int = 50,
-    initial_cash: float = 1_000_000.0,
-    commission_rate: float = 0.0003,
-    stamp_duty_rate: float = 0.0005,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
+    commission_rate: float = DEFAULT_COMMISSION_RATE,
+    stamp_duty_rate: float = DEFAULT_STAMP_DUTY_RATE,
 ) -> CrossSectionalResult:
     """运行横截面动量，信号使用前一交易日收盘，调仓在当日收盘近似成交。"""
 
@@ -156,9 +182,9 @@ def run_cross_sectional_momentum_from_prices(
     lookback: int = 20,
     rebalance_period: int = 20,
     top_n: int = 50,
-    initial_cash: float = 1_000_000.0,
-    commission_rate: float = 0.0003,
-    stamp_duty_rate: float = 0.0005,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
+    commission_rate: float = DEFAULT_COMMISSION_RATE,
+    stamp_duty_rate: float = DEFAULT_STAMP_DUTY_RATE,
 ) -> CrossSectionalResult:
     """在已加载的价格矩阵上运行一组参数。"""
 
@@ -185,10 +211,15 @@ def run_cross_sectional_momentum_from_prices(
             target_shares.loc[selected] = target_value / current.loc[selected]
             sell_value = float(((shares - target_shares).clip(lower=0) * current).sum())
             buy_value = float(((target_shares - shares).clip(lower=0) * current).sum())
-            fees = sell_value * (commission_rate + stamp_duty_rate) + buy_value * commission_rate
+            fees = (
+                sell_value * (commission_rate + stamp_duty_rate)
+                + buy_value * commission_rate
+            )
             current_value = max(0.0, current_value - fees)
             cash = 0.0
-            shares = target_shares * (current_value / (float((target_shares * current).sum()) or 1.0))
+            shares = target_shares * (
+                current_value / (float((target_shares * current).sum()) or 1.0)
+            )
         equity = cash + float((shares * current).sum())
         if index == 0 and not shares.any():
             equity = initial_cash
@@ -211,9 +242,9 @@ def run_parameter_sensitivity(
     lookbacks: Iterable[int] = (20, 60, 120),
     top_ns: Iterable[int] = (20, 50, 100),
     rebalance_period: int = 20,
-    initial_cash: float = 1_000_000.0,
-    commission_rate: float = 0.0003,
-    stamp_duty_rate: float = 0.0005,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
+    commission_rate: float = DEFAULT_COMMISSION_RATE,
+    stamp_duty_rate: float = DEFAULT_STAMP_DUTY_RATE,
 ) -> list[SensitivityResult]:
     """一次加载行情并运行回看期和持仓数的参数网格。"""
 
@@ -241,25 +272,39 @@ def run_parameter_sensitivity(
 
 
 def write_result(result: CrossSectionalResult, output: str | Path) -> None:
+    """Write one cross-sectional momentum result to CSV."""
+
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=[
-            "stocks", "missing_codes", "lookback", "rebalance_period", "top_n",
-            "return_rate", "annualized_return", "max_drawdown", "sharpe_ratio",
-        ])
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "stocks",
+                "missing_codes",
+                "lookback",
+                "rebalance_period",
+                "top_n",
+                "return_rate",
+                "annualized_return",
+                "max_drawdown",
+                "sharpe_ratio",
+            ],
+        )
         writer.writeheader()
-        writer.writerow({
-            "stocks": result.stock_count,
-            "missing_codes": ";".join(result.missing_codes),
-            "lookback": result.lookback,
-            "rebalance_period": result.rebalance_period,
-            "top_n": result.top_n,
-            "return_rate": round(result.return_rate, 6),
-            "annualized_return": round(result.annualized_return, 6),
-            "max_drawdown": round(result.max_drawdown, 6),
-            "sharpe_ratio": round(result.sharpe_ratio, 6),
-        })
+        writer.writerow(
+            {
+                "stocks": result.stock_count,
+                "missing_codes": ";".join(result.missing_codes),
+                "lookback": result.lookback,
+                "rebalance_period": result.rebalance_period,
+                "top_n": result.top_n,
+                "return_rate": round(result.return_rate, 6),
+                "annualized_return": round(result.annualized_return, 6),
+                "max_drawdown": round(result.max_drawdown, 6),
+                "sharpe_ratio": round(result.sharpe_ratio, 6),
+            }
+        )
 
 
 def write_benchmark_comparison(
@@ -277,28 +322,42 @@ def write_benchmark_comparison(
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=[
-            "stocks", "missing_codes", "lookback", "rebalance_period", "top_n",
-            "strategy_return_rate", "strategy_annualized_return", "strategy_max_drawdown",
-            "strategy_sharpe_ratio", "benchmark_return_rate", "benchmark_annualized_return",
-            "benchmark_max_drawdown", "benchmark_sharpe_ratio",
-        ])
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "stocks",
+                "missing_codes",
+                "lookback",
+                "rebalance_period",
+                "top_n",
+                "strategy_return_rate",
+                "strategy_annualized_return",
+                "strategy_max_drawdown",
+                "strategy_sharpe_ratio",
+                "benchmark_return_rate",
+                "benchmark_annualized_return",
+                "benchmark_max_drawdown",
+                "benchmark_sharpe_ratio",
+            ],
+        )
         writer.writeheader()
-        writer.writerow({
-            "stocks": result.stock_count,
-            "missing_codes": ";".join(result.missing_codes),
-            "lookback": result.lookback,
-            "rebalance_period": result.rebalance_period,
-            "top_n": result.top_n,
-            "strategy_return_rate": round(strategy_metrics[0], 6),
-            "strategy_annualized_return": round(strategy_metrics[1], 6),
-            "strategy_max_drawdown": round(strategy_metrics[2], 6),
-            "strategy_sharpe_ratio": round(strategy_metrics[3], 6),
-            "benchmark_return_rate": round(benchmark_metrics[0], 6),
-            "benchmark_annualized_return": round(benchmark_metrics[1], 6),
-            "benchmark_max_drawdown": round(benchmark_metrics[2], 6),
-            "benchmark_sharpe_ratio": round(benchmark_metrics[3], 6),
-        })
+        writer.writerow(
+            {
+                "stocks": result.stock_count,
+                "missing_codes": ";".join(result.missing_codes),
+                "lookback": result.lookback,
+                "rebalance_period": result.rebalance_period,
+                "top_n": result.top_n,
+                "strategy_return_rate": round(strategy_metrics[0], 6),
+                "strategy_annualized_return": round(strategy_metrics[1], 6),
+                "strategy_max_drawdown": round(strategy_metrics[2], 6),
+                "strategy_sharpe_ratio": round(strategy_metrics[3], 6),
+                "benchmark_return_rate": round(benchmark_metrics[0], 6),
+                "benchmark_annualized_return": round(benchmark_metrics[1], 6),
+                "benchmark_max_drawdown": round(benchmark_metrics[2], 6),
+                "benchmark_sharpe_ratio": round(benchmark_metrics[3], 6),
+            }
+        )
 
 
 def write_sensitivity_report(
@@ -310,10 +369,21 @@ def write_sensitivity_report(
 
     benchmark_metrics = series_metrics(benchmark)
     fields = [
-        "lookback", "rebalance_period", "top_n", "stocks", "missing_codes",
-        "return_rate", "annualized_return", "max_drawdown", "sharpe_ratio",
-        "benchmark_return_rate", "benchmark_annualized_return", "benchmark_max_drawdown",
-        "benchmark_sharpe_ratio", "annualized_excess", "sharpe_excess",
+        "lookback",
+        "rebalance_period",
+        "top_n",
+        "stocks",
+        "missing_codes",
+        "return_rate",
+        "annualized_return",
+        "max_drawdown",
+        "sharpe_ratio",
+        "benchmark_return_rate",
+        "benchmark_annualized_return",
+        "benchmark_max_drawdown",
+        "benchmark_sharpe_ratio",
+        "annualized_excess",
+        "sharpe_excess",
     ]
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -322,23 +392,29 @@ def write_sensitivity_report(
         writer.writeheader()
         for item in results:
             result = item.result
-            writer.writerow({
-                "lookback": result.lookback,
-                "rebalance_period": result.rebalance_period,
-                "top_n": result.top_n,
-                "stocks": result.stock_count,
-                "missing_codes": ";".join(result.missing_codes),
-                "return_rate": round(result.return_rate, 6),
-                "annualized_return": round(result.annualized_return, 6),
-                "max_drawdown": round(result.max_drawdown, 6),
-                "sharpe_ratio": round(result.sharpe_ratio, 6),
-                "benchmark_return_rate": round(benchmark_metrics[0], 6),
-                "benchmark_annualized_return": round(benchmark_metrics[1], 6),
-                "benchmark_max_drawdown": round(benchmark_metrics[2], 6),
-                "benchmark_sharpe_ratio": round(benchmark_metrics[3], 6),
-                "annualized_excess": round(result.annualized_return - benchmark_metrics[1], 6),
-                "sharpe_excess": round(result.sharpe_ratio - benchmark_metrics[3], 6),
-            })
+            writer.writerow(
+                {
+                    "lookback": result.lookback,
+                    "rebalance_period": result.rebalance_period,
+                    "top_n": result.top_n,
+                    "stocks": result.stock_count,
+                    "missing_codes": ";".join(result.missing_codes),
+                    "return_rate": round(result.return_rate, 6),
+                    "annualized_return": round(result.annualized_return, 6),
+                    "max_drawdown": round(result.max_drawdown, 6),
+                    "sharpe_ratio": round(result.sharpe_ratio, 6),
+                    "benchmark_return_rate": round(benchmark_metrics[0], 6),
+                    "benchmark_annualized_return": round(benchmark_metrics[1], 6),
+                    "benchmark_max_drawdown": round(benchmark_metrics[2], 6),
+                    "benchmark_sharpe_ratio": round(benchmark_metrics[3], 6),
+                    "annualized_excess": round(
+                        result.annualized_return - benchmark_metrics[1], 6
+                    ),
+                    "sharpe_excess": round(
+                        result.sharpe_ratio - benchmark_metrics[3], 6
+                    ),
+                }
+            )
 
 
 def write_sensitivity_conclusion(
@@ -354,7 +430,11 @@ def write_sensitivity_conclusion(
     benchmark_metrics = series_metrics(benchmark)
     best_return = max(items, key=lambda item: item.result.annualized_return).result
     best_sharpe = max(items, key=lambda item: item.result.sharpe_ratio).result
-    beating = [item.result for item in items if item.result.annualized_return > benchmark_metrics[1]]
+    beating = [
+        item.result
+        for item in items
+        if item.result.annualized_return > benchmark_metrics[1]
+    ]
     drawdowns = [item.result.max_drawdown for item in items]
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -385,10 +465,14 @@ def write_sensitivity_conclusion(
 
 
 def main() -> int:
+    """Run the cross-sectional momentum command-line workflow."""
+
     parser = argparse.ArgumentParser(description="运行中证500横截面动量策略")
     parser.add_argument("--universe-file", type=Path, default=DEFAULT_UNIVERSE_PATH)
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2015, 1, 1))
-    parser.add_argument("--end-date", type=date.fromisoformat, default=date(2026, 8, 18))
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2015, 1, 1)
+    )
+    parser.add_argument("--end-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--lookback", type=int, default=20)
     parser.add_argument("--rebalance-period", type=int, default=20)
@@ -401,22 +485,36 @@ def main() -> int:
     args = parser.parse_args()
     codes = read_universe(args.universe_file)
     result = run_cross_sectional_momentum(
-        codes, args.start_date, args.end_date, args.db_path,
-        args.lookback, args.rebalance_period, args.top_n,
+        codes,
+        args.start_date,
+        args.end_date,
+        args.db_path,
+        args.lookback,
+        args.rebalance_period,
+        args.top_n,
     )
     write_result(result, args.output)
     if args.plot_output:
         strategy = pd.Series(dict(result.equity_history), dtype=float)
         strategy.index = pd.to_datetime(strategy.index)
-        benchmark = load_equal_weight_buy_hold_nav(
-            args.db_path,
-            [code for code in codes if code not in result.missing_codes],
-            strategy.index.min(), strategy.index.max(),
-        ).reindex(strategy.index).ffill().fillna(1.0)
+        benchmark = (
+            load_equal_weight_buy_hold_nav(
+                args.db_path,
+                [code for code in codes if code not in result.missing_codes],
+                strategy.index.min(),
+                strategy.index.max(),
+            )
+            .reindex(strategy.index)
+            .ffill()
+            .fillna(1.0)
+        )
         if args.comparison_output:
             write_benchmark_comparison(result, benchmark, args.comparison_output)
         plot_equity_curves(
-            {"Cross-sectional Momentum": strategy, "CSI 500 Equal-Weight Buy & Hold": benchmark},
+            {
+                "Cross-sectional Momentum": strategy,
+                "CSI 500 Equal-Weight Buy & Hold": benchmark,
+            },
             args.plot_output,
             "CSI 500 Cross-sectional Momentum vs Equal-Weight Buy & Hold",
         )
@@ -426,7 +524,8 @@ def main() -> int:
         benchmark = load_equal_weight_buy_hold_nav(
             args.db_path,
             [code for code in codes if code not in result.missing_codes],
-            strategy.index.min(), strategy.index.max(),
+            strategy.index.min(),
+            strategy.index.max(),
         )
         write_benchmark_comparison(result, benchmark, args.comparison_output)
     if args.sensitivity_output or args.sensitivity_conclusion:
@@ -437,7 +536,9 @@ def main() -> int:
             args.db_path,
             lookbacks=(20, 60, 120),
             top_ns=(20, 50, 100),
-            rebalance_period=args.rebalance_period if hasattr(args, "rebalance_period") else 20,
+            rebalance_period=args.rebalance_period
+            if hasattr(args, "rebalance_period")
+            else 20,
         )
         first_history = sensitivity[0].result.equity_history
         sensitivity_benchmark = load_equal_weight_buy_hold_nav(
@@ -447,9 +548,13 @@ def main() -> int:
             first_history[-1][0],
         )
         if args.sensitivity_output:
-            write_sensitivity_report(sensitivity, sensitivity_benchmark, args.sensitivity_output)
+            write_sensitivity_report(
+                sensitivity, sensitivity_benchmark, args.sensitivity_output
+            )
         if args.sensitivity_conclusion:
-            write_sensitivity_conclusion(sensitivity, sensitivity_benchmark, args.sensitivity_conclusion)
+            write_sensitivity_conclusion(
+                sensitivity, sensitivity_benchmark, args.sensitivity_conclusion
+            )
     print(f"成功: {result.stock_count} 只，缺失/无数据: {len(result.missing_codes)} 只")
     return 1 if result.missing_codes else 0
 

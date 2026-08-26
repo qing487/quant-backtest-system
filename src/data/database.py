@@ -1,3 +1,5 @@
+"""SQLite schema initialization and cleaned-market-data import utilities."""
+
 import logging
 import sqlite3
 import time
@@ -6,10 +8,10 @@ from typing import Optional
 
 import pandas as pd
 
+from config.settings import DATABASE_PATH, PROCESSED_DATA_DIR
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = PROJECT_ROOT / "data" / "database" / "stock_data.db"
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+DB_PATH = DATABASE_PATH
+PROCESSED_DIR = PROCESSED_DATA_DIR
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 ADJUST_DIRS = ["qfq", "hfq", "none"]
 BATCH_SIZE = 10000
@@ -51,7 +53,9 @@ DO UPDATE SET
     turnover_rate = excluded.turnover_rate
 """
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 
@@ -64,6 +68,8 @@ def initialize_database(conn: sqlite3.Connection) -> None:
 def get_last_trade_date(
     conn: sqlite3.Connection, stock_code: str, adjust_type: str
 ) -> Optional[str]:
+    """Return the most recent committed trade date for one symbol and adjustment."""
+
     row = conn.execute(
         """
         SELECT last_trade_date
@@ -78,6 +84,8 @@ def get_last_trade_date(
 def _mark_sync_started(
     conn: sqlite3.Connection, stock_code: str, adjust_type: str
 ) -> None:
+    """Mark one symbol and adjustment stream as running."""
+
     conn.execute(
         """
         INSERT INTO data_sync_log (
@@ -103,6 +111,8 @@ def _update_checkpoint(
     adjust_type: str,
     last_trade_date: str,
 ) -> None:
+    """Persist the latest committed trade-date checkpoint."""
+
     conn.execute(
         """
         UPDATE data_sync_log
@@ -116,6 +126,8 @@ def _update_checkpoint(
 def _mark_sync_succeeded(
     conn: sqlite3.Connection, stock_code: str, adjust_type: str
 ) -> None:
+    """Mark one data-import stream as successfully completed."""
+
     conn.execute(
         """
         UPDATE data_sync_log
@@ -137,6 +149,8 @@ def _mark_sync_failed(
     adjust_type: str,
     error_message: str,
 ) -> None:
+    """Mark one data-import stream as failed with an error message."""
+
     conn.execute(
         """
         UPDATE data_sync_log
@@ -153,12 +167,16 @@ def _mark_sync_failed(
 
 
 def _as_sql_value(value):
+    """Convert pandas and NumPy scalar values to SQLite-compatible values."""
+
     if pd.isna(value):
         return None
     return value.item() if hasattr(value, "item") else value
 
 
 def _batch_rows(batch: pd.DataFrame):
+    """Convert a normalized DataFrame batch into SQLite parameter tuples."""
+
     return [
         tuple(_as_sql_value(value) for value in row)
         for row in batch[DAILY_PRICE_COLUMNS].itertuples(index=False, name=None)
@@ -171,6 +189,8 @@ def import_single_file(
     adjust_type: str,
     force: bool = False,
 ) -> Optional[int]:
+    """Import one normalized CSV and return inserted rows, or ``None`` on failure."""
+
     stock_code = csv_path.stem.zfill(6)
     _mark_sync_started(conn, stock_code, adjust_type)
 
@@ -228,7 +248,9 @@ def import_single_file(
         return None
 
 
-def import_all(limit=None, force=False):
+def import_all(limit: int | None = None, force: bool = False) -> None:
+    """Import all normalized CSV files into the configured SQLite database."""
+
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     total_files = 0
     total_rows = 0

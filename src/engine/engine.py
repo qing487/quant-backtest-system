@@ -7,6 +7,7 @@ from datetime import date
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE, DEFAULT_INITIAL_CASH
 from src.engine.broker import Broker
 from src.engine.portfolio import Portfolio
 from src.engine.trade import Order, OrderStatus, Trade
@@ -40,8 +41,8 @@ class BacktestConfig:
 
     start_date: date
     end_date: date
-    initial_cash: float = 1_000_000.0
-    commission_rate: float = 0.0003
+    initial_cash: float = DEFAULT_INITIAL_CASH
+    commission_rate: float = DEFAULT_COMMISSION_RATE
     lot_size: int = 100
     slippage_rate: float = 0.0
     stamp_duty_rate: float = 0.0

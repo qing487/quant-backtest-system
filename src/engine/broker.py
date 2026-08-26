@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE
 from src.data.data_feed import Bar
 from src.engine.portfolio import Portfolio
 from src.engine.trade import Order, OrderSide, OrderStatus, OrderType, Trade
@@ -16,7 +17,7 @@ class Broker:
     """校验订单并按下一交易日开盘价模拟成交。"""
 
     portfolio: Portfolio
-    commission_rate: float = 0.0003
+    commission_rate: float = DEFAULT_COMMISSION_RATE
     lot_size: int = 100
     slippage_rate: float = 0.0
     stamp_duty_rate: float = 0.0
@@ -66,7 +67,9 @@ class Broker:
 
         gross_amount = price * order.quantity
         commission = max(gross_amount * self.commission_rate, self.minimum_commission)
-        stamp_duty = gross_amount * self.stamp_duty_rate if order.side is OrderSide.SELL else 0.0
+        stamp_duty = (
+            gross_amount * self.stamp_duty_rate if order.side is OrderSide.SELL else 0.0
+        )
         if order.side is OrderSide.BUY:
             required_cash = gross_amount + commission
             if float(self.portfolio.cash) < required_cash:

@@ -14,36 +14,69 @@ from typing import Optional
 
 import pandas as pd
 
+from config.settings import PROCESSED_DATA_DIR, RAW_DATA_DIR
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RAW_DIR = PROJECT_ROOT / "data" / "raw"
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+RAW_DIR = RAW_DATA_DIR
+PROCESSED_DIR = PROCESSED_DATA_DIR
 ADJUST_TYPES = ("qfq", "hfq", "none")
 
 OUTPUT_COLUMNS = [
-    "trade_date", "stock_code", "open", "high", "low", "close",
-    "volume", "amount", "amplitude", "pct_change", "change",
-    "turnover_rate", "adjust_type",
+    "trade_date",
+    "stock_code",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "amount",
+    "amplitude",
+    "pct_change",
+    "change",
+    "turnover_rate",
+    "adjust_type",
 ]
 NUMERIC_COLUMNS = [
-    "open", "high", "low", "close", "volume", "amount",
-    "amplitude", "pct_change", "change", "turnover_rate",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "amount",
+    "amplitude",
+    "pct_change",
+    "change",
+    "turnover_rate",
 ]
 REQUIRED_COLUMNS = ("trade_date", "close")
 
 _COLUMN_MAP = {
-    "日期": "trade_date", "date": "trade_date", "Date": "trade_date",
-    "交易日期": "trade_date", "股票代码": "stock_code", "代码": "stock_code",
-    "开盘": "open", "收盘": "close", "最高": "high", "最低": "low",
-    "成交量": "volume", "成交额": "amount", "振幅": "amplitude",
-    "涨跌幅": "pct_change", "涨跌额": "change", "换手率": "turnover_rate",
+    "日期": "trade_date",
+    "date": "trade_date",
+    "Date": "trade_date",
+    "交易日期": "trade_date",
+    "股票代码": "stock_code",
+    "代码": "stock_code",
+    "开盘": "open",
+    "收盘": "close",
+    "最高": "high",
+    "最低": "low",
+    "成交量": "volume",
+    "成交额": "amount",
+    "振幅": "amplitude",
+    "涨跌幅": "pct_change",
+    "涨跌额": "change",
+    "换手率": "turnover_rate",
 }
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 
-def extract_stock_code_and_adjust_type(filename: str) -> tuple[Optional[str], Optional[str]]:
+def extract_stock_code_and_adjust_type(
+    filename: str,
+) -> tuple[Optional[str], Optional[str]]:
     """Extract a six-digit code and adjustment type from a raw filename."""
     match = re.search(r"(?:sh|sz|bj)?(\d{6})_(qfq|hfq|none)(?:_|\.)", filename.lower())
     if not match:
@@ -61,6 +94,8 @@ def normalize_columns(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _normalize_stock_code(value: object, fallback: str) -> str:
+    """Normalize a stock code, using the filename fallback when absent."""
+
     if value is None or pd.isna(value) or str(value).strip() in ("", "<NA>"):
         return fallback
     text = str(value).strip()
@@ -86,8 +121,16 @@ def fill_derived_fields(frame: pd.DataFrame) -> pd.DataFrame:
     valid_previous = previous_close.notna() & previous_close.ne(0)
     calculated = {
         "change": result["close"].sub(previous_close).where(valid_previous),
-        "pct_change": result["close"].sub(previous_close).div(previous_close).mul(100).where(valid_previous),
-        "amplitude": result["high"].sub(result["low"]).div(previous_close).mul(100).where(valid_previous),
+        "pct_change": result["close"]
+        .sub(previous_close)
+        .div(previous_close)
+        .mul(100)
+        .where(valid_previous),
+        "amplitude": result["high"]
+        .sub(result["low"])
+        .div(previous_close)
+        .mul(100)
+        .where(valid_previous),
     }
     for column, values in calculated.items():
         result[column] = result[column].where(result[column].notna(), values)
@@ -116,6 +159,8 @@ def clean_frame(frame: pd.DataFrame, stock_code: str, adjust_type: str) -> pd.Da
 
 
 def clean_single_file(file_path: Path, output_dir: Path = PROCESSED_DIR) -> Path:
+    """Clean one raw CSV and return the normalized output path."""
+
     stock_code, adjust_type = extract_stock_code_and_adjust_type(file_path.name)
     if stock_code is None or adjust_type is None:
         raise ValueError(f"无法从文件名识别股票代码/复权类型: {file_path.name}")
@@ -161,6 +206,8 @@ def run_cleaning(
 
 
 def main() -> None:
+    """Run the data-cleaning command-line workflow."""
+
     parser = argparse.ArgumentParser(description="使用 pandas 清洗行情 CSV 并补齐衍生字段")
     parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
     parser.add_argument("--output-dir", type=Path, default=PROCESSED_DIR)

@@ -1,6 +1,7 @@
 # Core data processing
 pandas>=2.0.0
 numpy>=1.24.0
+bottleneck>=1.3.6
 
 # A-share market data
 akshare>=1.12.0

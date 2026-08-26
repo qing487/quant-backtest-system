@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE
 from src.strategy.base import BaseStrategy, StrategyContext
+
+if TYPE_CHECKING:
+    from src.engine.trade import Order
 
 
 class BuyAndHoldStrategy(BaseStrategy):
@@ -13,7 +17,7 @@ class BuyAndHoldStrategy(BaseStrategy):
     def __init__(
         self,
         lot_size: int = 100,
-        commission_rate: float = 0.0003,
+        commission_rate: float = DEFAULT_COMMISSION_RATE,
         name: Optional[str] = None,
     ) -> None:
         """初始化买入持有策略。
@@ -57,7 +61,9 @@ class BuyAndHoldStrategy(BaseStrategy):
             return None
 
         estimated_unit_cost = context.bar.close * (1 + self.commission_rate)
-        lots = int(float(context.portfolio.cash) // (estimated_unit_cost * self.lot_size))
+        lots = int(
+            float(context.portfolio.cash) // (estimated_unit_cost * self.lot_size)
+        )
         quantity = lots * self.lot_size
         self._has_submitted = True
         if quantity <= 0:

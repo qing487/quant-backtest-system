@@ -87,21 +87,32 @@ def compute_technical_factors(
     std = close.rolling(medium_window).std(ddof=0)
     upper = middle + 2 * std
     lower = middle - 2 * std
-    frame[f"bollinger_pctb_{medium_window}"] = (close - lower) / (upper - lower).replace(0, pd.NA)
-    frame[f"bollinger_bandwidth_{medium_window}"] = (upper - lower) / middle.replace(0, pd.NA)
+    frame[f"bollinger_pctb_{medium_window}"] = (close - lower) / (
+        upper - lower
+    ).replace(0, pd.NA)
+    frame[f"bollinger_bandwidth_{medium_window}"] = (upper - lower) / middle.replace(
+        0, pd.NA
+    )
 
     previous_close = close.shift()
     true_range = pd.concat(
-        [high - low, (high - previous_close).abs(), (low - previous_close).abs()], axis=1
+        [high - low, (high - previous_close).abs(), (low - previous_close).abs()],
+        axis=1,
     ).max(axis=1)
     frame[f"atr_{medium_window}"] = true_range.rolling(medium_window).mean()
     frame[f"atr_pct_{medium_window}"] = frame[f"atr_{medium_window}"] / close
-    frame[f"volatility_{volatility_window}"] = close.pct_change().rolling(volatility_window).std()
-    frame[f"volume_ratio_{volume_window}"] = volume / volume.rolling(volume_window).mean().replace(0, pd.NA)
+    frame[f"volatility_{volatility_window}"] = (
+        close.pct_change().rolling(volatility_window).std()
+    )
+    frame[f"volume_ratio_{volume_window}"] = volume / volume.rolling(
+        volume_window
+    ).mean().replace(0, pd.NA)
     return frame
 
 
 def _validate_windows(*windows: int) -> None:
+    """Require all technical-factor rolling windows to be positive integers."""
+
     if any(not isinstance(window, int) or window <= 0 for window in windows):
         raise ValueError("技术因子窗口必须为正整数")
 

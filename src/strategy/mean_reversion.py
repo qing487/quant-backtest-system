@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from statistics import pstdev
+from typing import TYPE_CHECKING, Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE
 from src.strategy.base import (
     BaseStrategy,
     StrategyContext,
     build_order,
     current_position_quantity,
 )
+
+if TYPE_CHECKING:
+    from src.engine.trade import Order
 
 
 class MeanReversionStrategy(BaseStrategy):
@@ -25,7 +30,7 @@ class MeanReversionStrategy(BaseStrategy):
         window: int = 20,
         num_std: float = 2.0,
         lot_size: int = 100,
-        commission_rate: float = 0.0003,
+        commission_rate: float = DEFAULT_COMMISSION_RATE,
         stop_loss_pct: float = 0.05,
         name: Optional[str] = None,
     ) -> None:
@@ -47,17 +52,19 @@ class MeanReversionStrategy(BaseStrategy):
         self.lot_size = lot_size
         self.commission_rate = commission_rate
         self.stop_loss_pct = float(stop_loss_pct)
+        self._closes: list[float] = []
 
     def initialize(self) -> None:
         """清空历史收盘价。"""
 
-        return None
+        self._closes = []
 
     def on_bar(self, context: StrategyContext) -> Optional[Order]:
         """根据收盘价相对布林带上下轨的位置产生订单。"""
 
         from src.engine.trade import OrderSide
 
+        self._closes.append(context.bar.close)
         position = context.portfolio.get_position(context.bar.stock_code)
         if (
             position is not None
@@ -67,14 +74,19 @@ class MeanReversionStrategy(BaseStrategy):
             return build_order(
                 context, OrderSide.SELL, self.lot_size, self.commission_rate
             )
-        pctb = context.bar.technical_factors.get("bollinger_pctb_20")
-        if pctb is None:
+        if len(self._closes) < self.window:
             return None
-        if pctb <= 0:
+
+        closes = self._closes[-self.window :]
+        middle_band = sum(closes) / self.window
+        band_width = self.num_std * pstdev(closes)
+        lower_band = middle_band - band_width
+        upper_band = middle_band + band_width
+        if context.bar.close <= lower_band:
             return build_order(
                 context, OrderSide.BUY, self.lot_size, self.commission_rate
             )
-        if pctb >= 1:
+        if context.bar.close >= upper_band:
             return build_order(
                 context, OrderSide.SELL, self.lot_size, self.commission_rate
             )

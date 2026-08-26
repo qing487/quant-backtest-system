@@ -8,9 +8,9 @@ from datetime import date
 from pathlib import Path
 from typing import List, Optional, Union
 
+from config.settings import DATABASE_PATH
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "database" / "stock_data.db"
+DEFAULT_DB_PATH = DATABASE_PATH
 ADJUST_TYPES = {"qfq", "hfq", "none"}
 
 
@@ -169,9 +169,7 @@ class DataFeed:
             rows = connection.execute(query, parameters).fetchall()
 
         if not rows:
-            raise ValueError(
-                f"未查询到行情: {normalized_code}, adjust_type={adjust_type}"
-            )
+            raise ValueError(f"未查询到行情: {normalized_code}, adjust_type={adjust_type}")
 
         self.bars = [_row_to_bar(row) for row in rows]
         self.index = 0
@@ -208,9 +206,7 @@ def _validate_stock_code(stock_code: str) -> str:
     return normalized
 
 
-def _validate_date_range(
-    start_date: Optional[date], end_date: Optional[date]
-) -> None:
+def _validate_date_range(start_date: Optional[date], end_date: Optional[date]) -> None:
     """校验可选日期范围。"""
 
     for value in (start_date, end_date):
@@ -238,9 +234,26 @@ def _row_to_bar(row: tuple) -> Bar:
         turnover_rate=None if row[11] is None else float(row[11]),
         adjust_type=row[12],
         technical_factors={
-            name: float(value) for name, value in zip(
-                ("return_20d", "return_60d", "close_to_sma_20", "rsi_14", "macd", "macd_signal", "macd_hist", "bollinger_pctb_20", "bollinger_bandwidth_20", "atr_20", "atr_pct_20", "volatility_20", "obv", "volume_ratio_20"),
+            name: float(value)
+            for name, value in zip(
+                (
+                    "return_20d",
+                    "return_60d",
+                    "close_to_sma_20",
+                    "rsi_14",
+                    "macd",
+                    "macd_signal",
+                    "macd_hist",
+                    "bollinger_pctb_20",
+                    "bollinger_bandwidth_20",
+                    "atr_20",
+                    "atr_pct_20",
+                    "volatility_20",
+                    "obv",
+                    "volume_ratio_20",
+                ),
                 row[13:],
-            ) if value is not None
+            )
+            if value is not None
         },
     )

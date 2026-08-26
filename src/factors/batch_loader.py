@@ -17,7 +17,8 @@ from typing import Callable, Iterable
 
 import pandas as pd
 
-from src.data.database import DB_PATH, PROJECT_ROOT, initialize_database
+from config.settings import PROJECT_ROOT
+from src.data.database import DB_PATH, initialize_database
 from src.factors.factor_library import FACTOR_COLUMNS, fetch_fundamental_factors
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,8 @@ def read_stock_universe(universe_file: str | Path) -> list[str]:
 
 
 def _as_sql_value(value):
+    """Convert pandas and NumPy values into SQLite-compatible scalars."""
+
     if pd.isna(value):
         return None
     return value.item() if hasattr(value, "item") else value
@@ -136,6 +139,8 @@ def upsert_fundamental_factors(conn: sqlite3.Connection, factors: pd.DataFrame) 
 
 
 def _already_loaded(conn: sqlite3.Connection, stock_code: str) -> bool:
+    """Return whether any fundamental factors exist for a stock code."""
+
     row = conn.execute(
         "SELECT 1 FROM factor_values WHERE stock_code = ? LIMIT 1", (stock_code,)
     ).fetchone()
@@ -210,6 +215,8 @@ def load_fundamental_factors(
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    """Build the fundamental-factor loader command-line parser."""
+
     parser = argparse.ArgumentParser(description="批量入库基本面因子")
     parser.add_argument("--db-path", type=Path, default=DB_PATH)
     parser.add_argument(
@@ -226,9 +233,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--limit", type=int, help="只处理前 N 只股票")
     parser.add_argument("--delay", type=float, default=1.0, help="请求间隔秒数")
-    parser.add_argument(
-        "--force", action="store_true", help="重新抓取已经存在因子记录的股票"
-    )
+    parser.add_argument("--force", action="store_true", help="重新抓取已经存在因子记录的股票")
     parser.add_argument(
         "--log-level",
         default="INFO",
@@ -238,6 +243,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    """Run the fundamental-factor loading command-line workflow."""
+
     parser = _build_parser()
     args = parser.parse_args()
     logging.basicConfig(

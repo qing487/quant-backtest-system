@@ -3,11 +3,12 @@
 import argparse
 import sqlite3
 from pathlib import Path
+
+from config.settings import DATABASE_PATH
 from typing import Optional
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "database" / "stock_data.db"
+DEFAULT_DB_PATH = DATABASE_PATH
 
 VALID_ROW_SQL = """
     stock_code IS NOT NULL
@@ -117,6 +118,8 @@ CREATE TABLE IF NOT EXISTS daily_price_rejected (
 
 
 def _table_sql(conn: sqlite3.Connection, table_name: str) -> Optional[str]:
+    """Return the CREATE TABLE SQL for a SQLite table when present."""
+
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
         (table_name,),
@@ -125,6 +128,8 @@ def _table_sql(conn: sqlite3.Connection, table_name: str) -> Optional[str]:
 
 
 def _is_v2(conn: sqlite3.Connection) -> bool:
+    """Return whether the database already uses the constrained v2 schema."""
+
     daily_price_sql = _table_sql(conn, "daily_price") or ""
     return "CHECK (open > 0)" in daily_price_sql and bool(
         _table_sql(conn, "data_sync_log")
@@ -132,6 +137,8 @@ def _is_v2(conn: sqlite3.Connection) -> bool:
 
 
 def _ensure_no_normalization_collisions(conn: sqlite3.Connection) -> None:
+    """Reject rows that would collide after stock-code normalization."""
+
     collision = conn.execute(
         """
         WITH codes AS (
@@ -150,13 +157,12 @@ def _ensure_no_normalization_collisions(conn: sqlite3.Connection) -> None:
         """
     ).fetchone()
     if collision:
-        raise RuntimeError(
-            "股票代码补零后与现有代码冲突: "
-            f"{collision[0]} -> {collision[1]}"
-        )
+        raise RuntimeError("股票代码补零后与现有代码冲突: " f"{collision[0]} -> {collision[1]}")
 
 
 def _ensure_indexes(conn: sqlite3.Connection) -> None:
+    """Create the canonical v2 query indexes."""
+
     conn.executescript(
         """
         DROP INDEX IF EXISTS idx_stock_code;
@@ -331,6 +337,8 @@ def migrate_database(db_path: Path) -> dict:
 
 
 def main() -> None:
+    """Run the v2 database migration command-line workflow."""
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "database",

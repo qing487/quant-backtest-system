@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE
 from src.strategy.base import BaseStrategy, StrategyContext, build_order
+
+if TYPE_CHECKING:
+    from src.engine.trade import Order
 
 
 class MomentumStrategy(BaseStrategy):
@@ -19,7 +23,7 @@ class MomentumStrategy(BaseStrategy):
         lookback: int = 20,
         threshold: float = 0.0,
         lot_size: int = 100,
-        commission_rate: float = 0.0003,
+        commission_rate: float = DEFAULT_COMMISSION_RATE,
         name: Optional[str] = None,
     ) -> None:
         """初始化动量策略参数。"""

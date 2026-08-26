@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
+from config.settings import DEFAULT_COMMISSION_RATE
 from src.strategy.base import (
     BaseStrategy,
     StrategyContext,
     build_order,
 )
+
+if TYPE_CHECKING:
+    from src.engine.trade import Order
 
 
 class DualMovingAverageStrategy(BaseStrategy):
@@ -23,7 +27,7 @@ class DualMovingAverageStrategy(BaseStrategy):
         short_window: int = 5,
         long_window: int = 20,
         lot_size: int = 100,
-        commission_rate: float = 0.0003,
+        commission_rate: float = DEFAULT_COMMISSION_RATE,
         name: Optional[str] = None,
     ) -> None:
         """初始化双均线策略参数。"""

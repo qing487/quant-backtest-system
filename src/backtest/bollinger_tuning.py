@@ -10,13 +10,20 @@ from itertools import product
 from pathlib import Path
 from typing import Iterable
 
-from src.backtest.dual_ma_runner import DEFAULT_DB_PATH, DEFAULT_UNIVERSE_PATH, read_universe
+from config.settings import DEFAULT_INITIAL_CASH
+from src.backtest.dual_ma_runner import (
+    DEFAULT_DB_PATH,
+    DEFAULT_UNIVERSE_PATH,
+    read_universe,
+)
 from src.backtest.technical_strategy_runner import run_technical_strategy
 from src.strategy.mean_reversion import MeanReversionStrategy
 
 
 @dataclass(frozen=True)
 class BollingerTuningResult:
+    """Aggregated metrics for one Bollinger parameter combination."""
+
     window: int
     num_std: float
     stocks: int
@@ -33,7 +40,7 @@ def tune_bollinger_strategy(
     db_path: str | Path = DEFAULT_DB_PATH,
     windows: Iterable[int] = (10, 20, 30),
     std_multipliers: Iterable[float] = (1.5, 2.0, 2.5),
-    initial_cash: float = 1_000_000.0,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
 ) -> tuple[list[BollingerTuningResult], dict[tuple[int, float], list[str]]]:
     """运行布林带参数网格，并返回每组参数的横截面汇总指标。"""
 
@@ -75,10 +82,19 @@ def tune_bollinger_strategy(
     return results, failures
 
 
-def write_tuning_report(results: Iterable[BollingerTuningResult], output: str | Path) -> None:
+def write_tuning_report(
+    results: Iterable[BollingerTuningResult], output: str | Path
+) -> None:
+    """Write Bollinger parameter-grid results to CSV."""
+
     fields = [
-        "window", "num_std", "stocks", "avg_return_rate", "avg_max_drawdown",
-        "avg_sharpe_ratio", "total_trades",
+        "window",
+        "num_std",
+        "stocks",
+        "avg_return_rate",
+        "avg_max_drawdown",
+        "avg_sharpe_ratio",
+        "total_trades",
     ]
     path = Path(output)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,33 +102,41 @@ def write_tuning_report(results: Iterable[BollingerTuningResult], output: str | 
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for result in results:
-            writer.writerow({
-                "window": result.window,
-                "num_std": result.num_std,
-                "stocks": result.stocks,
-                "avg_return_rate": round(result.avg_return_rate, 6),
-                "avg_max_drawdown": round(result.avg_max_drawdown, 6),
-                "avg_sharpe_ratio": round(result.avg_sharpe_ratio, 6),
-                "total_trades": result.total_trades,
-            })
+            writer.writerow(
+                {
+                    "window": result.window,
+                    "num_std": result.num_std,
+                    "stocks": result.stocks,
+                    "avg_return_rate": round(result.avg_return_rate, 6),
+                    "avg_max_drawdown": round(result.avg_max_drawdown, 6),
+                    "avg_sharpe_ratio": round(result.avg_sharpe_ratio, 6),
+                    "total_trades": result.total_trades,
+                }
+            )
 
 
 def main() -> int:
+    """Run the Bollinger parameter-tuning command-line workflow."""
+
     parser = argparse.ArgumentParser(description="调优布林带均值回归策略参数")
     parser.add_argument("--universe-file", type=Path, default=DEFAULT_UNIVERSE_PATH)
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2015, 1, 1))
-    parser.add_argument("--end-date", type=date.fromisoformat, default=date(2026, 8, 18))
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2015, 1, 1)
+    )
+    parser.add_argument("--end-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--window", type=int, action="append", dest="windows")
-    parser.add_argument("--num-std", type=float, action="append", dest="std_multipliers")
+    parser.add_argument(
+        "--num-std", type=float, action="append", dest="std_multipliers"
+    )
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     codes = read_universe(args.universe_file)
     if args.limit is not None:
         if args.limit <= 0:
             raise SystemExit("--limit 必须为正整数")
-        codes = codes[:args.limit]
+        codes = codes[: args.limit]
     results, failures = tune_bollinger_strategy(
         codes,
         args.start_date,

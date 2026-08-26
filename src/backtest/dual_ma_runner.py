@@ -14,15 +14,22 @@ from pathlib import Path
 from typing import Iterable
 import math
 
+from config.settings import (
+    DATABASE_PATH,
+    DEFAULT_COMMISSION_RATE,
+    DEFAULT_INITIAL_CASH,
+    REPORT_DIR,
+    UNIVERSE_PATH,
+)
 from src.data.data_feed import DataFeed
 from src.data.data_fetcher import get_csi300_codes, get_csi500_codes
 from src.engine.engine import BacktestConfig, BacktestEngine
+from src.engine.trade import Trade
 from src.strategy.dual_ma import DualMovingAverageStrategy
-from src.backtest.reporting import write_daily_equity_report
+from src.backtest.reporting import write_daily_equity_report, write_html_backtest_report
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "database" / "stock_data.db"
-DEFAULT_UNIVERSE_PATH = PROJECT_ROOT / "config" / "backtest_universe.txt"
+DEFAULT_DB_PATH = DATABASE_PATH
+DEFAULT_UNIVERSE_PATH = UNIVERSE_PATH
 
 
 @dataclass(frozen=True)
@@ -36,19 +43,28 @@ class DualMAResult:
     final_equity: float
     equity_curve: tuple[float, ...] = ()
     equity_history: tuple[tuple[date, float], ...] = ()
+    trade_history: tuple[Trade, ...] = ()
 
     @property
     def return_rate(self) -> float:
+        """Return the cumulative account return."""
+
         return self.final_equity / self.initial_equity - 1
 
     @property
     def annualized_return(self) -> float:
+        """Return the 252-trading-day annualized account return."""
+
         if len(self.equity_curve) < 1 or self.initial_equity <= 0:
             return 0.0
-        return (self.final_equity / self.initial_equity) ** (252 / len(self.equity_curve)) - 1
+        return (self.final_equity / self.initial_equity) ** (
+            252 / len(self.equity_curve)
+        ) - 1
 
     @property
     def max_drawdown(self) -> float:
+        """Return the maximum peak-to-trough loss as a positive ratio."""
+
         if not self.equity_curve:
             return 0.0
         peak = self.equity_curve[0]
@@ -60,9 +76,15 @@ class DualMAResult:
 
     @property
     def sharpe_ratio(self) -> float:
+        """Return the annualized zero-risk-free-rate Sharpe ratio."""
+
         if len(self.equity_curve) < 2:
             return 0.0
-        returns = [current / previous - 1 for previous, current in zip(self.equity_curve, self.equity_curve[1:]) if previous > 0]
+        returns = [
+            current / previous - 1
+            for previous, current in zip(self.equity_curve, self.equity_curve[1:])
+            if previous > 0
+        ]
         if len(returns) < 2:
             return 0.0
         mean = sum(returns) / len(returns)
@@ -98,7 +120,7 @@ def run_dual_ma(
     db_path: str | Path = DEFAULT_DB_PATH,
     short_window: int = 5,
     long_window: int = 20,
-    initial_cash: float = 1_000_000.0,
+    initial_cash: float = DEFAULT_INITIAL_CASH,
     adjust_type: str = "qfq",
     slippage_rate: float = 0.0,
     stamp_duty_rate: float = 0.0,
@@ -121,8 +143,14 @@ def run_dual_ma(
     for raw_code in sorted(set(stock_codes)):
         code = str(raw_code).zfill(6)
         try:
-            feed = DataFeed(db_path).load_stock_data(code, start_date, end_date, adjust_type)
-            engine = BacktestEngine(config=config, strategy=DualMovingAverageStrategy(short_window, long_window), data_feed=feed)
+            feed = DataFeed(db_path).load_stock_data(
+                code, start_date, end_date, adjust_type
+            )
+            engine = BacktestEngine(
+                config=config,
+                strategy=DualMovingAverageStrategy(short_window, long_window),
+                data_feed=feed,
+            )
             engine.run()
             results.append(
                 DualMAResult(
@@ -133,6 +161,7 @@ def run_dual_ma(
                     engine.portfolio.total_equity,
                     tuple(engine.equity_curve),
                     tuple(engine.equity_history),
+                    tuple(engine.trades),
                 )
             )
         except (ValueError, FileNotFoundError):
@@ -141,16 +170,21 @@ def run_dual_ma(
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    """Build the dual-moving-average command-line parser."""
+
     parser = argparse.ArgumentParser(description="在股票池上回测双均线策略")
     parser.add_argument("--universe-file", type=Path, default=DEFAULT_UNIVERSE_PATH)
     parser.add_argument("--stock-code", action="append", dest="stock_codes")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2015, 1, 1))
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2015, 1, 1)
+    )
     parser.add_argument("--end-date", type=date.fromisoformat, default=date.today())
     parser.add_argument("--short-window", type=int, default=5)
     parser.add_argument("--long-window", type=int, default=20)
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--equity-output", type=Path)
+    parser.add_argument("--html-report", type=Path)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--slippage-rate", type=float, default=0.0)
     parser.add_argument("--stamp-duty-rate", type=float, default=0.0)
@@ -160,6 +194,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    """Run the dual-moving-average command-line workflow."""
+
     args = _build_parser().parse_args()
     codes = args.stock_codes or read_universe(args.universe_file)
     if args.limit is not None:
@@ -178,15 +214,65 @@ def main() -> int:
         minimum_commission=args.minimum_commission,
         enforce_price_limits=args.enforce_price_limits,
     )
-    rows = [{"stock_code": r.stock_code, "bars": r.bars, "trades": r.trades, "initial_equity": round(r.initial_equity, 2), "final_equity": round(r.final_equity, 2), "return_rate": round(r.return_rate, 6), "annualized_return": round(r.annualized_return, 6), "max_drawdown": round(r.max_drawdown, 6), "sharpe_ratio": round(r.sharpe_ratio, 6)} for r in results]
+    rows = [
+        {
+            "stock_code": r.stock_code,
+            "bars": r.bars,
+            "trades": r.trades,
+            "initial_equity": round(r.initial_equity, 2),
+            "final_equity": round(r.final_equity, 2),
+            "return_rate": round(r.return_rate, 6),
+            "annualized_return": round(r.annualized_return, 6),
+            "max_drawdown": round(r.max_drawdown, 6),
+            "sharpe_ratio": round(r.sharpe_ratio, 6),
+        }
+        for r in results
+    ]
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=["stock_code", "bars", "trades", "initial_equity", "final_equity", "return_rate", "annualized_return", "max_drawdown", "sharpe_ratio"])
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=[
+                    "stock_code",
+                    "bars",
+                    "trades",
+                    "initial_equity",
+                    "final_equity",
+                    "return_rate",
+                    "annualized_return",
+                    "max_drawdown",
+                    "sharpe_ratio",
+                ],
+            )
             writer.writeheader()
             writer.writerows(rows)
     if args.equity_output:
         write_daily_equity_report(results, args.equity_output)
+    report_path = args.html_report or (
+        REPORT_DIR / f"dual_ma_backtest_{args.end_date:%Y%m%d}.html"
+    )
+    if results:
+        write_html_backtest_report(
+            results,
+            report_path,
+            strategy_name="Dual Moving Average",
+            parameters={
+                "Start date": args.start_date,
+                "End date": args.end_date,
+                "Short window": args.short_window,
+                "Long window": args.long_window,
+                "Stocks requested": len(codes),
+                "Initial cash": DEFAULT_INITIAL_CASH,
+                "Commission rate": DEFAULT_COMMISSION_RATE,
+                "Adjust type": "qfq",
+                "Slippage rate": args.slippage_rate,
+                "Stamp duty rate": args.stamp_duty_rate,
+                "Minimum commission": args.minimum_commission,
+                "Enforce price limits": args.enforce_price_limits,
+            },
+        )
+        print(f"HTML report: {report_path}")
     print(f"成功: {len(results)} 只，失败/无数据: {len(failures)} 只")
     if results:
         avg_return = sum(r.return_rate for r in results) / len(results)

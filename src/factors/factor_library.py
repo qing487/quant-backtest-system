@@ -314,6 +314,8 @@ def query_factor_values(
 def _normalize_factor_names(
     factors: str | Iterable[str] | None,
 ) -> list[str]:
+    """Validate requested factor names and preserve their input order."""
+
     if factors is None:
         return list(FACTOR_COLUMNS)
     requested = [factors] if isinstance(factors, str) else list(factors)
@@ -326,6 +328,8 @@ def _normalize_factor_names(
 def _normalize_query_stock_codes(
     stock_codes: str | Iterable[str] | None,
 ) -> list[str] | None:
+    """Normalize, validate, and deduplicate query stock codes."""
+
     if stock_codes is None:
         return None
     requested = [stock_codes] if isinstance(stock_codes, str) else list(stock_codes)
@@ -339,13 +343,13 @@ def _normalize_query_stock_codes(
 
 
 def _empty_factor_frame(columns: list[str]) -> pd.DataFrame:
+    """Return an empty factor frame with stable column dtypes."""
+
     data = {
         "stock_code": pd.Series(dtype="string"),
         "report_date": pd.Series(dtype="datetime64[ns]"),
     }
-    data.update(
-        {column: pd.Series(dtype="float64") for column in columns[2:]}
-    )
+    data.update({column: pd.Series(dtype="float64") for column in columns[2:]})
     return pd.DataFrame(data, columns=columns)
 
 
